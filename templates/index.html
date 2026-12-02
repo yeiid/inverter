@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inverter WMS · Inventario, Racks 2D y Picking Optimizado</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <!-- Escáner de códigos de barras con cámara (EAN-13, Code-128, UPC, QR, etc.) -->
+  <script defer src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">📦</span>
+      <div>
+        <h1>Inverter WMS <span class="badge-demo">DEMO</span></h1>
+        <p class="subtitle">Inventario por Código de Barras · Racks 2D · Picking Optimizado</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" id="btn-seed-demo" class="btn btn-secondary btn-sm" title="Crea racks 2D y productos de ejemplo">
+        ⚡ Cargar Datos Demo
+      </button>
+    </div>
+  </header>
+
+  <!-- KPIs rápidos -->
+  <section class="kpi-strip" aria-label="Resumen de bodega">
+    <div class="kpi-card">
+      <span class="kpi-label">Productos Únicos</span>
+      <strong id="kpi-products">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Stock Total</span>
+      <strong id="kpi-stock">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Ubicados en Rack</span>
+      <strong id="kpi-located">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Racks 2D</span>
+      <strong id="kpi-racks">0</strong>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Rutas Picking</span>
+      <strong id="kpi-routes">0</strong>
+    </div>
+  </section>
+
+  <!-- Navegación principal -->
+  <nav class="tabs" role="tablist" aria-label="Módulos del sistema">
+    <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="inventory">
+      📷 Escáner e Inventario
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="racks">
+      🗺️ Mapa de Racks 2D
+    </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="picking">
+      📊 Excel y Picking Optimizado
+    </button>
+  </nav>
+
+  <main class="container">
+    <!-- ==================== TAB 1: ESCÁNER E INVENTARIO ==================== -->
+    <section id="tab-inventory" class="tab-panel active">
+      <div class="grid-2col">
+        <!-- Columna izquierda: Escáner + Formulario -->
+        <article class="card">
+          <div class="card-header">
+            <h2>Registro por Código de Barras</h2>
+            <span class="pill pill-info">Anti-Duplicidad Activa</span>
+          </div>
+
+          <!-- Cámara -->
+          <div class="scanner-box">
+            <div id="camera-reader" class="camera-reader hidden"></div>
+            <div class="scanner-controls">
+              <button type="button" id="btn-start-camera" class="btn btn-primary">
+                📷 Activar Cámara
+              </button>
+              <button type="button" id="btn-stop-camera" class="btn btn-danger hidden">
+                ⏹ Detener Cámara
+              </button>
+              <button type="button" id="btn-simulate-scan" class="btn btn-ghost btn-sm">
+                🎲 Simular Código
+              </button>
+            </div>
+            <p id="camera-status" class="helper-text">
+              Escanea con la cámara del celular/PC, usa una pistola USB o escribe el código manualmente.
+            </p>
+          </div>
+
+          <!-- Alerta de duplicidad por código de barras -->
+          <div id="duplicate-alert" class="alert alert-warning hidden" role="status">
+            <div class="alert-title">⚠️ Producto ya registrado (Duplicado bloqueado)</div>
+            <p id="duplicate-info"></p>
+            <div class="duplicate-actions">
+              <label class="inline-field">
+                Sumar stock:
+                <input type="number" id="dup-add-qty" value="1" min="1" class="input-xs" />
+              </label>
+              <button type="button" id="btn-dup-add-stock" class="btn btn-success btn-sm">
+                + Sumar al Stock
+              </button>
+              <button type="button" id="btn-dup-edit" class="btn btn-secondary btn-sm">
+                Editar Ubicación
+              </button>
+            </div>
+          </div>
+
+          <!-- Alerta de nombre similar -->
+          <div id="similar-alert" class="alert alert-info hidden" role="status">
+            <div class="alert-title">ℹ️ Nombre muy similar detectado</div>
+            <p id="similar-info"></p>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="confirm-similar-name" />
+              Confirmo que es una presentación/producto diferente y deseo crearlo.
+            </label>
+          </div>
+
+          <!-- Formulario de producto -->
+          <form id="product-form" class="form-grid">
+            <input type="hidden" id="prod-id" />
+            <div class="form-field full">
+              <label for="prod-barcode">Código de Barras *</label>
+              <input type="text" id="prod-barcode" required placeholder="Ej. 7701001000011" autocomplete="off" />
+            </div>
+            <div class="form-field full">
+              <label for="prod-name">Nombre del Producto *</label>
+              <input type="text" id="prod-name" required placeholder="Ej. Inversor Solar 3kW" />
+            </div>
+            <div class="form-field">
+              <label for="prod-sku">SKU / Referencia</label>
+              <input type="text" id="prod-sku" placeholder="Ej. INV-001" />
+            </div>
+            <div class="form-field">
+              <label for="prod-category">Categoría</label>
+              <input type="text" id="prod-category" placeholder="Ej. Inversores" />
+            </div>
+            <div class="form-field">
+              <label for="prod-stock">Stock Inicial</label>
+              <input type="number" id="prod-stock" value="1" min="0" />
+            </div>
+            <div class="form-field">
+              <label for="prod-rack">Rack 2D (Ubicación)</label>
+              <select id="prod-rack">
+                <option value="">-- Sin asignar aún --</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="prod-level">Nivel del Rack</label>
+              <input type="number" id="prod-level" value="1" min="1" max="10" />
+            </div>
+            <div class="form-field">
+              <label for="prod-slot">Posición / Slot</label>
+              <input type="number" id="prod-slot" value="1" min="1" max="20" />
+            </div>
+            <div class="form-actions full">
+              <button type="submit" id="btn-save-product" class="btn btn-primary">
+                💾 Guardar Producto
+              </button>
+              <button type="button" id="btn-reset-product" class="btn btn-ghost">
+                Limpiar
+              </button>
+            </div>
+          </form>
+        </article>
+
+        <!-- Columna derecha: Listado de inventario -->
+        <article class="card">
+          <div class="card-header">
+            <h2>Base de Datos de Inventario</h2>
+            <div class="toolbar">
+              <input type="search" id="inv-search" placeholder="Buscar código, nombre, SKU..." aria-label="Buscar producto" />
+              <label class="checkbox-inline">
+                <input type="checkbox" id="inv-only-unassigned" />
+                Sin rack
+              </label>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="inv-table-caption" class="table-wrapper">
+            <table class="responsive-table" id="inventory-table">
+              <caption id="inv-table-caption" class="sr-only">Listado de productos inventariados</caption>
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Producto</th>
+                  <th>Stock</th>
+                  <th>Ubicación Rack</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="inventory-tbody">
+                <tr><td colspan="5" class="empty-cell">Aún no hay productos registrados.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: MAPA DE RACKS 2D ==================== -->
+    <section id="tab-racks" class="tab-panel">
+      <div class="racks-layout">
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2>Plano 2D de la Bodega</h2>
+              <p class="helper-text">
+                Haz clic en una celda vacía para crear un rack o haz clic en un rack existente para gestionar sus productos.
+              </p>
+            </div>
+            <div class="toolbar">
+              <button type="button" id="btn-set-start-mode" class="btn btn-secondary btn-sm">
+                📍 Mover Punto de Inicio
+              </button>
+              <button type="button" id="btn-open-new-rack" class="btn btn-primary btn-sm">
+                + Nuevo Rack
+              </button>
+            </div>
+          </div>
+
+          <div class="map-legend">
+            <span><i class="legend-dot start"></i> Inicio / Despacho</span>
+            <span><i class="legend-dot rack"></i> Rack 2D (clic para inspeccionar)</span>
+            <span><i class="legend-dot empty"></i> Celda libre (clic para crear rack)</span>
+          </div>
+
+          <div class="warehouse-scroll">
+            <div id="warehouse-grid-2d" class="warehouse-grid" aria-label="Mapa 2D de racks"></div>
+          </div>
+        </article>
+
+        <!-- Inspector lateral de Rack -->
+        <aside class="card" id="rack-inspector">
+          <div class="card-header">
+            <h2 id="inspector-title">Inspector de Rack</h2>
+          </div>
+          <div id="inspector-empty" class="empty-state">
+            Selecciona un rack en el mapa 2D para ver sus niveles, mover su posición o asignarle productos inventariados.
+          </div>
+          <div id="inspector-content" class="hidden">
+            <div class="rack-meta" id="inspector-meta"></div>
+
+            <div class="inspector-actions">
+              <button type="button" id="btn-edit-selected-rack" class="btn btn-secondary btn-sm">✏️ Editar / Mover</button>
+              <button type="button" id="btn-delete-selected-rack" class="btn btn-danger btn-sm">🗑️ Eliminar Rack</button>
+            </div>
+
+            <hr class="divider" />
+            <h3>Asignar Producto a este Rack</h3>
+            <form id="assign-product-form" class="form-grid compact">
+              <div class="form-field full">
+                <label for="assign-product-select">Producto</label>
+                <select id="assign-product-select" required></select>
+              </div>
+              <div class="form-field">
+                <label for="assign-level">Nivel</label>
+                <input type="number" id="assign-level" value="1" min="1" max="10" />
+              </div>
+              <div class="form-field">
+                <label for="assign-slot">Posición</label>
+                <input type="number" id="assign-slot" value="1" min="1" max="20" />
+              </div>
+              <div class="form-actions full">
+                <button type="submit" class="btn btn-primary btn-sm">📍 Ubicar aquí</button>
+              </div>
+            </form>
+
+            <hr class="divider" />
+            <h3>Productos en este Rack</h3>
+            <ul id="inspector-products-list" class="product-list"></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: EXCEL Y PICKING OPTIMIZADO ==================== -->
+    <section id="tab-picking" class="tab-panel">
+      <!-- Paso 1 y 2: Carga y Mapeo Dinámico de Excel -->
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <h2>1. Cargar Excel de Rutas (Mapeo Dinámico de Columnas)</h2>
+            <p class="helper-text">
+              Sube cualquier archivo <code>.xlsx</code> o <code>.csv</code>. El sistema lee todas sus columnas y te permite indicar qué columna es Ruta, Código, Producto y Cantidad.
+            </p>
+          </div>
+          <div class="toolbar">
+            <a href="/api/excel/sample" class="btn btn-secondary btn-sm">⬇️ Descargar Excel Demo</a>
+          </div>
+        </div>
+
+        <div class="upload-bar">
+          <input type="file" id="excel-file-input" accept=".xlsx,.xlsm,.csv" />
+          <button type="button" id="btn-inspect-excel" class="btn btn-primary">
+            🔍 Leer Columnas del Excel
+          </button>
+        </div>
+
+        <!-- Panel de mapeo dinámico -->
+        <div id="excel-mapping-panel" class="mapping-panel hidden">
+          <h3>Mapeo de Columnas Detectadas (<span id="excel-row-count">0</span> filas)</h3>
+          <div class="form-grid cols-4">
+            <div class="form-field">
+              <label for="map-route-col">Columna de Ruta</label>
+              <select id="map-route-col"></select>
+            </div>
+            <div class="form-field">
+              <label for="map-barcode-col">Columna Código de Barras / SKU *</label>
+              <select id="map-barcode-col" required></select>
+            </div>
+            <div class="form-field">
+              <label for="map-name-col">Columna Nombre Producto</label>
+              <select id="map-name-col"></select>
+            </div>
+            <div class="form-field">
+              <label for="map-qty-col">Columna Cantidad</label>
+              <select id="map-qty-col"></select>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-label="Vista previa del Excel" class="table-wrapper preview-wrapper">
+            <table id="excel-preview-table">
+              <thead id="excel-preview-head"></thead>
+              <tbody id="excel-preview-body"></tbody>
+            </table>
+          </div>
+
+          <div class="form-actions">
+            <button type="button" id="btn-import-excel" class="btn btn-success">
+              🚀 Importar Rutas y Optimizar Picking
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- Paso 3: Gestión de Picking por Ruta -->
+      <div class="grid-2col mt-1">
+        <!-- Lista de rutas + Mapa del recorrido -->
+        <article class="card">
+          <div class="card-header">
+            <h2>2. Rutas Cargadas</h2>
+          </div>
+          <div id="routes-list" class="routes-list">
+            <p class="empty-state">Aún no has importado ningún Excel de rutas.</p>
+          </div>
+
+          <div id="route-map-section" class="hidden mt-1">
+            <div class="card-header">
+              <h3>Recorrido Optimizado en Bodega 2D</h3>
+              <div id="route-savings-badge" class="pill pill-success"></div>
+            </div>
+            <div class="warehouse-scroll">
+              <div id="picking-map-2d" class="warehouse-grid compact-grid"></div>
+            </div>
+          </div>
+        </article>
+
+        <!-- Secuencia paso a paso de picking -->
+        <article class="card">
+          <div class="card-header">
+            <div>
+              <h2 id="active-route-title">3. Secuencia de Picking</h2>
+              <p id="active-route-metrics" class="helper-text">Selecciona una ruta para ver el orden óptimo de recogida.</p>
+            </div>
+            <div id="active-route-actions" class="toolbar hidden">
+              <button type="button" id="btn-reoptimize-route" class="btn btn-secondary btn-sm" title="Recalcula si ubicaste productos nuevos en racks">
+                🔄 Re-optimizar
+              </button>
+              <a id="btn-export-route" href="#" class="btn btn-success btn-sm">
+                ⬇️ Excel Optimizado
+              </a>
+            </div>
+          </div>
+
+          <!-- Validación por código de barras durante el picking -->
+          <div id="picking-scan-bar" class="picking-scan-bar hidden">
+            <input type="text" id="picking-barcode-input" placeholder="Escanea código para confirmar ítem recogido..." autocomplete="off" />
+            <button type="button" id="btn-picking-scan-submit" class="btn btn-primary btn-sm">✓ Validar</button>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="picking-table-caption" class="table-wrapper">
+            <table class="responsive-table" id="picking-table">
+              <caption id="picking-table-caption" class="sr-only">Secuencia optimizada de picking</caption>
+              <thead>
+                <tr>
+                  <th>Paso</th>
+                  <th>Rack / Ubicación</th>
+                  <th>Producto / Código</th>
+                  <th>Cant.</th>
+                  <th>Estado</th>
+                </tr>
+              </thead>
+              <tbody id="picking-tbody">
+                <tr><td colspan="5" class="empty-cell">Selecciona una ruta a la izquierda.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MODAL NATIVO PARA CREAR / EDITAR RACK 2D ==================== -->
+  <dialog id="rack-dialog" closedby="any" aria-labelledby="rack-dialog-title">
+    <h1 id="rack-dialog-title" class="dialog-title">Nuevo Rack 2D</h1>
+    <form id="rack-form" class="form-grid">
+      <input type="hidden" id="rack-id" />
+      <div class="form-field">
+        <label for="rack-code">Código del Rack *</label>
+        <input type="text" id="rack-code" required placeholder="Ej. R-A1" autofocus />
+      </div>
+      <div class="form-field">
+        <label for="rack-aisle">Pasillo / Zona</label>
+        <input type="text" id="rack-aisle" placeholder="Ej. Pasillo A" />
+      </div>
+      <div class="form-field full">
+        <label for="rack-name">Nombre Descriptivo</label>
+        <input type="text" id="rack-name" placeholder="Ej. Rack Alta Rotación" />
+      </div>
+      <div class="form-field">
+        <label for="rack-x">Posición X (Columna)</label>
+        <input type="number" id="rack-x" min="0" value="1" required />
+      </div>
+      <div class="form-field">
+        <label for="rack-y">Posición Y (Fila)</label>
+        <input type="number" id="rack-y" min="0" value="1" required />
+      </div>
+      <div class="form-field">
+        <label for="rack-width">Ancho (celdas)</label>
+        <input type="number" id="rack-width" min="1" max="6" value="3" />
+      </div>
+      <div class="form-field">
+        <label for="rack-height">Alto (celdas)</label>
+        <input type="number" id="rack-height" min="1" max="6" value="1" />
+      </div>
+      <div class="form-field">
+        <label for="rack-levels">Niveles verticales</label>
+        <input type="number" id="rack-levels" min="1" max="10" value="3" />
+      </div>
+      <div class="form-field">
+        <label for="rack-slots">Posiciones por nivel</label>
+        <input type="number" id="rack-slots" min="1" max="20" value="4" />
+      </div>
+      <div class="form-field full">
+        <label for="rack-color">Color en el Mapa 2D</label>
+        <input type="color" id="rack-color" value="#3b82f6" />
+      </div>
+      <div class="dialog-actions full">
+        <button type="button" id="btn-cancel-rack-dialog" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Guardar Rack</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Toast de notificaciones -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/scanner.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/racks2d.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/routes_excel.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

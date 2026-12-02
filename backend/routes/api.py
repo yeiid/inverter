@@ -1,0 +1,525 @@
+import io
+import json
+from typing import Any, Dict, List
+
+from flask import Blueprint, jsonify, request, send_file
+
+from backend.database import db_session
+from backend.services.excel_parser import (
+    export_optimized_route_excel_bytes,
+    generate_sample_excel_bytes,
+    group_rows_by_route,
+    inspect_excel,
+    read_tabular_file,
+)
+from backend.services.inventory import (
+    adjust_stock,
+    create_product,
+    delete_product,
+    find_similar_names,
+    get_product_by_barcode,
+    list_products,
+    normalize_barcode,
+    update_product,
+)
+from backend.services.optimizer import optimize_picking_sequence
+from backend.services.racks import (
+    create_rack,
+    delete_rack,
+    get_warehouse_config,
+    list_racks,
+    seed_demo_layout,
+    update_rack,
+    update_warehouse_config,
+)
+
+api_bp = Blueprint("api", __name__, url_prefix="/api")
+
+
+# ---------------------------------------------------------------------------
+# Dashboard / Resumen
+# ---------------------------------------------------------------------------
+@api_bp.get("/dashboard")
+def get_dashboard():
+    with db_session() as conn:
+        prod_stats = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_products,
+                COALESCE(SUM(stock), 0) AS total_stock,
+                SUM(CASE WHEN rack_id IS NOT NULL THEN 1 ELSE 0 END) AS located_products,
+                SUM(CASE WHEN rack_id IS NULL THEN 1 ELSE 0 END) AS unlocated_products
+            FROM products
+            """
+        ).fetchone()
+        rack_count = conn.execute("SELECT COUNT(*) AS c FROM racks").fetchone()["c"]
+        route_count = conn.execute("SELECT COUNT(*) AS c FROM picking_routes").fetchone()["c"]
+
+    return jsonify(
+        {
+            "total_products": prod_stats["total_products"] or 0,
+            "total_stock": prod_stats["total_stock"] or 0,
+            "located_products": prod_stats["located_products"] or 0,
+            "unlocated_products": prod_stats["unlocated_products"] or 0,
+            "total_racks": rack_count,
+            "total_routes": route_count,
+        }
+    )
+
+
+# ---------------------------------------------------------------------------
+# Inventario y Anti-Duplicidad
+# ---------------------------------------------------------------------------
+@api_bp.get("/products")
+def api_list_products():
+    search = request.args.get("search", "")
+    rack_id_raw = request.args.get("rack_id")
+    rack_id = int(rack_id_raw) if rack_id_raw and rack_id_raw.isdigit() else None
+    only_unassigned = request.args.get("unassigned", "").lower() in ("1", "true", "yes")
+    products = list_products(search=search, rack_id=rack_id, only_unassigned=only_unassigned)
+    return jsonify({"products": products})
+
+
+@api_bp.get("/products/check")
+def api_check_product():
+    barcode = request.args.get("barcode", "")
+    name = request.args.get("name", "")
+    existing = get_product_by_barcode(barcode) if barcode else None
+    similar = find_similar_names(name) if name else []
+    return jsonify(
+        {
+            "normalized_barcode": normalize_barcode(barcode),
+            "exists": existing is not None,
+            "existing_product": existing,
+            "similar_products": similar,
+        }
+    )
+
+
+@api_bp.post("/products")
+def api_create_product():
+    data = request.get_json(silent=True) or {}
+    payload, status = create_product(data)
+    return jsonify(payload), status
+
+
+@api_bp.put("/products/<int:product_id>")
+def api_update_product(product_id: int):
+    data = request.get_json(silent=True) or {}
+    payload, status = update_product(product_id, data)
+    return jsonify(payload), status
+
+
+@api_bp.post("/products/<int:product_id>/adjust-stock")
+def api_adjust_stock(product_id: int):
+    data = request.get_json(silent=True) or {}
+    delta = int(data.get("delta", 1))
+    rack_id = data["rack_id"] if "rack_id" in data else "__KEEP__"
+    rack_level = data.get("rack_level")
+    rack_slot = data.get("rack_slot")
+    payload, status = adjust_stock(product_id, delta, rack_id, rack_level, rack_slot)
+    return jsonify(payload), status
+
+
+@api_bp.delete("/products/<int:product_id>")
+def api_delete_product(product_id: int):
+    payload, status = delete_product(product_id)
+    return jsonify(payload), status
+
+
+# ---------------------------------------------------------------------------
+# Bodega y Racks 2D
+# ---------------------------------------------------------------------------
+@api_bp.get("/warehouse")
+def api_get_warehouse():
+    return jsonify(
+        {
+            "config": get_warehouse_config(),
+            "racks": list_racks(),
+        }
+    )
+
+
+@api_bp.put("/warehouse/config")
+def api_update_warehouse_config():
+    data = request.get_json(silent=True) or {}
+    payload, status = update_warehouse_config(data)
+    return jsonify(payload), status
+
+
+@api_bp.post("/warehouse/seed-demo")
+def api_seed_demo():
+    result = seed_demo_layout()
+    return jsonify(result), 200
+
+
+@api_bp.post("/racks")
+def api_create_rack():
+    data = request.get_json(silent=True) or {}
+    payload, status = create_rack(data)
+    return jsonify(payload), status
+
+
+@api_bp.put("/racks/<int:rack_id>")
+def api_update_rack(rack_id: int):
+    data = request.get_json(silent=True) or {}
+    payload, status = update_rack(rack_id, data)
+    return jsonify(payload), status
+
+
+@api_bp.delete("/racks/<int:rack_id>")
+def api_delete_rack(rack_id: int):
+    payload, status = delete_rack(rack_id)
+    return jsonify(payload), status
+
+
+# ---------------------------------------------------------------------------
+# Excel Dinámico y Rutas de Picking
+# ---------------------------------------------------------------------------
+@api_bp.get("/excel/sample")
+def api_download_sample_excel():
+    data = generate_sample_excel_bytes()
+    return send_file(
+        io.BytesIO(data),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name="plantilla_rutas_picking_demo.xlsx",
+    )
+
+
+@api_bp.post("/excel/inspect")
+def api_inspect_excel():
+    if "file" not in request.files:
+        return jsonify({"error": "Debes adjuntar un archivo Excel (.xlsx) o CSV."}), 400
+    f = request.files["file"]
+    if not f.filename:
+        return jsonify({"error": "Archivo sin nombre."}), 400
+    try:
+        info = inspect_excel(f.read(), f.filename)
+        return jsonify(info)
+    except Exception as exc:
+        return jsonify({"error": f"No se pudo leer el archivo: {exc}"}), 400
+
+
+def _enrich_and_optimize_items(raw_items: List[Dict[str, Any]], conn) -> Dict[str, Any]:
+    cfg = conn.execute("SELECT start_x, start_y FROM warehouse_config WHERE id = 1").fetchone()
+    start_x, start_y = float(cfg["start_x"]), float(cfg["start_y"])
+
+    enriched = []
+    for it in raw_items:
+        barcode = normalize_barcode(it.get("barcode", ""))
+        prod = None
+        if barcode:
+            prod = conn.execute(
+                """
+                SELECT p.id, p.name, p.rack_id, p.rack_level, p.rack_slot,
+                       r.code AS rack_code, r.aisle AS rack_aisle,
+                       r.x AS rack_x, r.y AS rack_y, r.width AS rack_width, r.height AS rack_height
+                FROM products p
+                LEFT JOIN racks r ON p.rack_id = r.id
+                WHERE p.barcode = ?
+                """,
+                (barcode,),
+            ).fetchone()
+
+        entry = dict(it)
+        entry["barcode"] = barcode
+        if prod:
+            entry["product_id"] = prod["id"]
+            entry["catalog_name"] = prod["name"]
+            entry["rack_id"] = prod["rack_id"]
+            entry["rack_code"] = prod["rack_code"]
+            entry["rack_aisle"] = prod["rack_aisle"]
+            entry["rack_x"] = prod["rack_x"]
+            entry["rack_y"] = prod["rack_y"]
+            entry["rack_width"] = prod["rack_width"]
+            entry["rack_height"] = prod["rack_height"]
+            entry["rack_level"] = prod["rack_level"]
+            entry["rack_slot"] = prod["rack_slot"]
+        else:
+            entry["product_id"] = None
+            entry["catalog_name"] = None
+            entry["rack_id"] = None
+            entry["rack_x"] = None
+            entry["rack_y"] = None
+        enriched.append(entry)
+
+    return optimize_picking_sequence(enriched, start_x=start_x, start_y=start_y)
+
+
+@api_bp.post("/excel/import")
+def api_import_excel():
+    if "file" not in request.files:
+        return jsonify({"error": "Debes adjuntar un archivo Excel (.xlsx) o CSV."}), 400
+    f = request.files["file"]
+    mapping_raw = request.form.get("mapping", "{}")
+    try:
+        mapping = json.loads(mapping_raw)
+    except json.JSONDecodeError:
+        return jsonify({"error": "Mapeo de columnas inválido."}), 400
+
+    try:
+        headers, rows = read_tabular_file(f.read(), f.filename or "archivo.xlsx")
+    except Exception as exc:
+        return jsonify({"error": f"Error leyendo el archivo: {exc}"}), 400
+
+    grouped = group_rows_by_route(rows, mapping)
+    if not grouped:
+        return jsonify({"error": "No se encontraron filas válidas con el mapeo seleccionado."}), 400
+
+    created_routes = []
+    with db_session() as conn:
+        imp_cur = conn.execute(
+            "INSERT INTO excel_imports (filename, headers_json, mapping_json) VALUES (?, ?, ?)",
+            (
+                f.filename or "archivo.xlsx",
+                json.dumps(headers, ensure_ascii=False),
+                json.dumps(mapping, ensure_ascii=False),
+            ),
+        )
+        import_id = imp_cur.lastrowid
+
+        for route_name, route_items in grouped.items():
+            opt = _enrich_and_optimize_items(route_items, conn)
+            r_cur = conn.execute(
+                """
+                INSERT INTO picking_routes (import_id, route_name, status, original_distance, optimized_distance)
+                VALUES (?, ?, 'pending', ?, ?)
+                """,
+                (import_id, route_name, opt["original_distance"], opt["optimized_distance"]),
+            )
+            route_id = r_cur.lastrowid
+
+            for it in opt["items"]:
+                conn.execute(
+                    """
+                    INSERT INTO picking_items (
+                        route_id, original_order, optimized_order, barcode,
+                        product_name, quantity, picked_quantity, status, product_id, extra_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, 'pending', ?, ?)
+                    """,
+                    (
+                        route_id,
+                        it["original_order"],
+                        it["optimized_order"],
+                        it["barcode"],
+                        it["product_name"],
+                        it["quantity"],
+                        it.get("product_id"),
+                        json.dumps(it.get("extra", {}), ensure_ascii=False),
+                    ),
+                )
+
+            created_routes.append(
+                {
+                    "id": route_id,
+                    "route_name": route_name,
+                    "item_count": len(opt["items"]),
+                    "original_distance": opt["original_distance"],
+                    "optimized_distance": opt["optimized_distance"],
+                    "saved_percent": opt["saved_percent"],
+                }
+            )
+
+    return jsonify({"import_id": import_id, "routes": created_routes}), 201
+
+
+def _load_route_detail(route_id: int, conn) -> Dict[str, Any]:
+    route_row = conn.execute("SELECT * FROM picking_routes WHERE id = ?", (route_id,)).fetchone()
+    if not route_row:
+        return {}
+    route = dict(route_row)
+
+    item_rows = conn.execute(
+        """
+        SELECT
+            pi.*,
+            p.name AS catalog_name,
+            p.stock AS catalog_stock,
+            p.rack_id,
+            p.rack_level,
+            p.rack_slot,
+            r.code AS rack_code,
+            r.name AS rack_name,
+            r.aisle AS rack_aisle,
+            r.x AS rack_x,
+            r.y AS rack_y,
+            r.width AS rack_width,
+            r.height AS rack_height
+        FROM picking_items pi
+        LEFT JOIN products p ON (pi.product_id = p.id OR (pi.product_id IS NULL AND pi.barcode != '' AND p.barcode = pi.barcode))
+        LEFT JOIN racks r ON p.rack_id = r.id
+        WHERE pi.route_id = ?
+        ORDER BY pi.optimized_order ASC, pi.id ASC
+        """,
+        (route_id,),
+    ).fetchall()
+
+    items = []
+    for row in item_rows:
+        d = dict(row)
+        try:
+            d["extra"] = json.loads(d.pop("extra_json", "{}") or "{}")
+        except json.JSONDecodeError:
+            d["extra"] = {}
+        items.append(d)
+
+    saved_dist = round(max(0.0, route["original_distance"] - route["optimized_distance"]), 2)
+    saved_pct = (
+        round((saved_dist / route["original_distance"]) * 100.0, 1)
+        if route["original_distance"] > 0
+        else 0.0
+    )
+    route["saved_distance"] = saved_dist
+    route["saved_percent"] = saved_pct
+    route["items"] = items
+    return route
+
+
+@api_bp.get("/routes")
+def api_list_routes():
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                pr.*,
+                ei.filename,
+                COUNT(pi.id) AS total_items,
+                SUM(CASE WHEN pi.status = 'picked' THEN 1 ELSE 0 END) AS picked_items
+            FROM picking_routes pr
+            LEFT JOIN excel_imports ei ON pr.import_id = ei.id
+            LEFT JOIN picking_items pi ON pi.route_id = pr.id
+            GROUP BY pr.id
+            ORDER BY pr.id DESC
+            """
+        ).fetchall()
+        routes = []
+        for r in rows:
+            d = dict(r)
+            saved = round(max(0.0, d["original_distance"] - d["optimized_distance"]), 2)
+            d["saved_distance"] = saved
+            d["saved_percent"] = (
+                round((saved / d["original_distance"]) * 100.0, 1)
+                if d["original_distance"] > 0
+                else 0.0
+            )
+            routes.append(d)
+        return jsonify({"routes": routes})
+
+
+@api_bp.get("/routes/<int:route_id>")
+def api_get_route(route_id: int):
+    with db_session() as conn:
+        route = _load_route_detail(route_id, conn)
+        if not route:
+            return jsonify({"error": "Ruta no encontrada."}), 404
+        return jsonify({"route": route})
+
+
+@api_bp.post("/routes/<int:route_id>/reoptimize")
+def api_reoptimize_route(route_id: int):
+    """Recalcula el enlace con el inventario actual y vuelve a optimizar el recorrido 2D."""
+    with db_session() as conn:
+        exists = conn.execute("SELECT id FROM picking_routes WHERE id = ?", (route_id,)).fetchone()
+        if not exists:
+            return jsonify({"error": "Ruta no encontrada."}), 404
+
+        raw_rows = conn.execute(
+            "SELECT * FROM picking_items WHERE route_id = ? ORDER BY original_order ASC",
+            (route_id,),
+        ).fetchall()
+        raw_items = [dict(r) for r in raw_rows]
+
+        opt = _enrich_and_optimize_items(raw_items, conn)
+        conn.execute(
+            "UPDATE picking_routes SET original_distance = ?, optimized_distance = ? WHERE id = ?",
+            (opt["original_distance"], opt["optimized_distance"], route_id),
+        )
+        for it in opt["items"]:
+            conn.execute(
+                "UPDATE picking_items SET optimized_order = ?, product_id = ? WHERE id = ?",
+                (it["optimized_order"], it.get("product_id"), it["id"]),
+            )
+        route = _load_route_detail(route_id, conn)
+        return jsonify({"route": route})
+
+
+@api_bp.post("/routes/<int:route_id>/pick")
+def api_pick_item(route_id: int):
+    """Marca un ítem como recogido (por item_id o validando el código de barras escaneado)."""
+    data = request.get_json(silent=True) or {}
+    item_id = data.get("item_id")
+    barcode = normalize_barcode(data.get("barcode", ""))
+    status_val = data.get("status", "picked")
+
+    with db_session() as conn:
+        if item_id:
+            item = conn.execute(
+                "SELECT * FROM picking_items WHERE id = ? AND route_id = ?",
+                (item_id, route_id),
+            ).fetchone()
+        elif barcode:
+            item = conn.execute(
+                """
+                SELECT * FROM picking_items
+                WHERE route_id = ? AND barcode = ? AND status != 'picked'
+                ORDER BY optimized_order ASC LIMIT 1
+                """,
+                (route_id, barcode),
+            ).fetchone()
+        else:
+            return jsonify({"error": "Indica item_id o barcode."}), 400
+
+        if not item:
+            return jsonify({"error": "Ítem no encontrado o ya fue recogido en esta ruta."}), 404
+
+        new_picked = item["quantity"] if status_val == "picked" else 0
+        conn.execute(
+            "UPDATE picking_items SET status = ?, picked_quantity = ? WHERE id = ?",
+            (status_val, new_picked, item["id"]),
+        )
+
+        # Actualizar estado global de la ruta
+        counts = conn.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN status = 'picked' THEN 1 ELSE 0 END) AS done
+            FROM picking_items WHERE route_id = ?
+            """,
+            (route_id,),
+        ).fetchone()
+        if counts["total"] > 0 and counts["done"] == counts["total"]:
+            r_status = "completed"
+        elif counts["done"] > 0:
+            r_status = "in_progress"
+        else:
+            r_status = "pending"
+        conn.execute("UPDATE picking_routes SET status = ? WHERE id = ?", (r_status, route_id))
+
+        route = _load_route_detail(route_id, conn)
+        return jsonify({"picked_item_id": item["id"], "route": route})
+
+
+@api_bp.get("/routes/<int:route_id>/export")
+def api_export_route(route_id: int):
+    with db_session() as conn:
+        route = _load_route_detail(route_id, conn)
+        if not route:
+            return jsonify({"error": "Ruta no encontrada."}), 404
+    data = export_optimized_route_excel_bytes(route, route["items"])
+    safe_name = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in route["route_name"])
+    return send_file(
+        io.BytesIO(data),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name=f"picking_optimizado_{safe_name}.xlsx",
+    )
+
+
+@api_bp.delete("/routes/<int:route_id>")
+def api_delete_route(route_id: int):
+    with db_session() as conn:
+        cur = conn.execute("DELETE FROM picking_routes WHERE id = ?", (route_id,))
+        if cur.rowcount == 0:
+            return jsonify({"error": "Ruta no encontrada."}), 404
+        return jsonify({"deleted": True, "id": route_id})
