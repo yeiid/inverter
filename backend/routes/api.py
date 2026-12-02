@@ -523,3 +523,188 @@ def api_delete_route(route_id: int):
         if cur.rowcount == 0:
             return jsonify({"error": "Ruta no encontrada."}), 404
         return jsonify({"deleted": True, "id": route_id})
+
+
+# ---------------------------------------------------------------------------
+# Gemelo Digital: Gestión de Rutas en Vivo (Captura QR + BD 2-en-1)
+# ---------------------------------------------------------------------------
+def _reoptimize_route_in_conn(route_id: int, conn) -> None:
+    raw_rows = conn.execute(
+        "SELECT * FROM picking_items WHERE route_id = ? ORDER BY original_order ASC, id ASC",
+        (route_id,),
+    ).fetchall()
+    raw_items = [dict(r) for r in raw_rows]
+    opt = _enrich_and_optimize_items(raw_items, conn)
+    conn.execute(
+        "UPDATE picking_routes SET original_distance = ?, optimized_distance = ? WHERE id = ?",
+        (opt["original_distance"], opt["optimized_distance"], route_id),
+    )
+    for it in opt["items"]:
+        conn.execute(
+            "UPDATE picking_items SET optimized_order = ?, product_id = ? WHERE id = ?",
+            (it["optimized_order"], it.get("product_id"), it["id"]),
+        )
+
+
+@api_bp.post("/routes")
+def api_create_manual_route():
+    """Crea una ruta manualmente para armar su gemelo digital escaneando productos."""
+    data = request.get_json(silent=True) or {}
+    route_name = str(data.get("route_name", "")).strip()
+    notes = str(data.get("notes", "")).strip()
+    if not route_name:
+        return jsonify({"error": "El nombre de la ruta es obligatorio (ej. Ruta Norte - Hoy)."}), 400
+
+    with db_session() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO picking_routes (import_id, route_name, notes, status, original_distance, optimized_distance)
+            VALUES (NULL, ?, ?, 'pending', 0, 0)
+            """,
+            (route_name, notes),
+        )
+        route = _load_route_detail(cur.lastrowid, conn)
+        return jsonify({"route": route}), 201
+
+
+@api_bp.post("/routes/<int:route_id>/scan-add")
+def api_route_scan_add(route_id: int):
+    """
+    Flujo 2-en-1 del Gemelo Digital:
+    1. Captura el QR / código de barras y valida al instante si el producto existe en la BD.
+    2. Si no existe y create_if_missing=True, lo crea en el inventario (anti-duplicidad).
+    3. Lo agrega (o suma cantidad si ya estaba) a la ruta actual y re-optimiza el recorrido 2D.
+    """
+    data = request.get_json(silent=True) or {}
+    barcode = normalize_barcode(data.get("barcode", ""))
+    if not barcode:
+        return jsonify({"error": "El código QR o de barras es obligatorio."}), 400
+
+    try:
+        quantity = float(data.get("quantity", 1) or 1)
+    except (TypeError, ValueError):
+        quantity = 1.0
+    if quantity <= 0:
+        return jsonify({"error": "La cantidad debe ser mayor que 0."}), 400
+
+    create_if_missing = bool(data.get("create_if_missing", False))
+    existing_prod = get_product_by_barcode(barcode)
+    created_in_inventory = False
+
+    if not existing_prod:
+        if not create_if_missing:
+            return jsonify(
+                {
+                    "found_in_db": False,
+                    "barcode": barcode,
+                    "message": "Producto no encontrado en la base de datos. Completa el nombre para registrarlo en el inventario y agregarlo a la ruta.",
+                }
+            ), 200
+
+        prod_payload = {
+            "barcode": barcode,
+            "name": data.get("name", ""),
+            "sku": data.get("sku", ""),
+            "category": data.get("category", ""),
+            "stock": data.get("stock", int(quantity)),
+            "rack_id": data.get("rack_id") or None,
+            "rack_level": data.get("rack_level", 1),
+            "rack_slot": data.get("rack_slot", 1),
+            "confirm_similar_name": bool(data.get("confirm_similar_name", True)),
+        }
+        res, status = create_product(prod_payload)
+        if status >= 400:
+            return jsonify(res), status
+        existing_prod = res["product"]
+        created_in_inventory = True
+
+    with db_session() as conn:
+        route_exists = conn.execute("SELECT id FROM picking_routes WHERE id = ?", (route_id,)).fetchone()
+        if not route_exists:
+            return jsonify({"error": "Ruta no encontrada."}), 404
+
+        # Si el mismo código ya está en la ruta, sumamos la cantidad para evitar duplicar filas
+        existing_item = conn.execute(
+            "SELECT * FROM picking_items WHERE route_id = ? AND barcode = ? LIMIT 1",
+            (route_id, barcode),
+        ).fetchone()
+
+        if existing_item:
+            new_qty = float(existing_item["quantity"]) + quantity
+            conn.execute(
+                "UPDATE picking_items SET quantity = ?, product_id = ?, product_name = ? WHERE id = ?",
+                (new_qty, existing_prod["id"], existing_prod["name"], existing_item["id"]),
+            )
+            action = "updated_quantity"
+        else:
+            max_ord = conn.execute(
+                "SELECT COALESCE(MAX(original_order), 0) AS m FROM picking_items WHERE route_id = ?",
+                (route_id,),
+            ).fetchone()["m"]
+            conn.execute(
+                """
+                INSERT INTO picking_items (
+                    route_id, original_order, optimized_order, barcode,
+                    product_name, quantity, picked_quantity, status, product_id, extra_json
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, 'pending', ?, '{}')
+                """,
+                (
+                    route_id,
+                    max_ord + 1,
+                    max_ord + 1,
+                    barcode,
+                    existing_prod["name"],
+                    quantity,
+                    existing_prod["id"],
+                ),
+            )
+            action = "added"
+
+        _reoptimize_route_in_conn(route_id, conn)
+        route = _load_route_detail(route_id, conn)
+
+    return jsonify(
+        {
+            "found_in_db": not created_in_inventory,
+            "created_in_inventory": created_in_inventory,
+            "action": action,
+            "product": existing_prod,
+            "route": route,
+        }
+    ), 201 if created_in_inventory else 200
+
+
+@api_bp.put("/routes/<int:route_id>/items/<int:item_id>")
+def api_update_route_item(route_id: int, item_id: int):
+    data = request.get_json(silent=True) or {}
+    try:
+        quantity = float(data.get("quantity", 1))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Cantidad inválida."}), 400
+    if quantity <= 0:
+        return jsonify({"error": "La cantidad debe ser mayor que 0."}), 400
+
+    with db_session() as conn:
+        cur = conn.execute(
+            "UPDATE picking_items SET quantity = ? WHERE id = ? AND route_id = ?",
+            (quantity, item_id, route_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Ítem no encontrado en esta ruta."}), 404
+        route = _load_route_detail(route_id, conn)
+        return jsonify({"route": route})
+
+
+@api_bp.delete("/routes/<int:route_id>/items/<int:item_id>")
+def api_delete_route_item(route_id: int, item_id: int):
+    with db_session() as conn:
+        cur = conn.execute(
+            "DELETE FROM picking_items WHERE id = ? AND route_id = ?",
+            (item_id, route_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Ítem no encontrado en esta ruta."}), 404
+        _reoptimize_route_in_conn(route_id, conn)
+        route = _load_route_detail(route_id, conn)
+        return jsonify({"route": route})
+

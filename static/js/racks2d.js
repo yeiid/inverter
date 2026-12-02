@@ -161,7 +161,7 @@ WMS.racks2d = (function () {
     document.getElementById("rack-width").value = prefill.width ?? 3;
     document.getElementById("rack-height").value = prefill.height ?? 1;
     document.getElementById("rack-levels").value = prefill.levels ?? 3;
-    document.getElementById("rack-slots").value = prefill.slots_per_level ?? 4;
+    document.getElementById("rack-slots").value = prefill.slots_per_level ?? 2;
     document.getElementById("rack-color").value = prefill.color || "#3b82f6";
 
     dialog.showModal();
@@ -194,14 +194,53 @@ WMS.racks2d = (function () {
       <div><strong>Pasillo:</strong> ${WMS.escapeHtml(rack.aisle || "General")}</div>
       <div><strong>Coords 2D:</strong> (${rack.x}, ${rack.y})</div>
       <div><strong>Tamaño:</strong> ${rack.width} × ${rack.height}</div>
-      <div><strong>Capacidad:</strong> ${rack.levels}N × ${rack.slots_per_level}P</div>
+      <div><strong>Capacidad:</strong> ${rack.levels} Niv. × ${rack.slots_per_level} Pos.</div>
     `;
 
     document.getElementById("assign-level").max = rack.levels;
     document.getElementById("assign-slot").max = rack.slots_per_level;
 
-    const listEl = document.getElementById("inspector-products-list");
     const prods = rack.products || [];
+
+    // Renderizar matriz visual de posiciones (ej. 2 posiciones por nivel: Pos 1 / Lado A y Pos 2 / Lado B)
+    const matrixEl = document.getElementById("inspector-slots-matrix");
+    if (matrixEl) {
+      const slotMap = {};
+      for (const p of prods) {
+        const key = `${p.rack_level}-${p.rack_slot}`;
+        slotMap[key] = slotMap[key] || [];
+        slotMap[key].push(p);
+      }
+      const rowsHtml = [];
+      for (let lvl = rack.levels; lvl >= 1; lvl--) {
+        const slotsHtml = [];
+        for (let sl = 1; sl <= rack.slots_per_level; sl++) {
+          const items = slotMap[`${lvl}-${sl}`] || [];
+          const occupied = items.length > 0;
+          const sideLabel = rack.slots_per_level === 2 ? (sl === 1 ? "Pos 1 (A)" : "Pos 2 (B)") : `Pos ${sl}`;
+          const prodLabel = occupied
+            ? items.map((x) => x.name).join(", ")
+            : "Libre";
+          slotsHtml.push(`
+            <button type="button" class="rack-slot-card ${occupied ? "occupied" : ""}"
+                    data-pick-level="${lvl}" data-pick-slot="${sl}"
+                    title="Nivel ${lvl} · ${sideLabel}: ${WMS.escapeHtml(prodLabel)}">
+              <span class="rack-slot-title">${sideLabel}</span>
+              <span class="rack-slot-prod">${WMS.escapeHtml(prodLabel)}</span>
+            </button>
+          `);
+        }
+        rowsHtml.push(`
+          <div class="rack-level-row">
+            <div class="rack-level-label">N${lvl}</div>
+            ${slotsHtml.join("")}
+          </div>
+        `);
+      }
+      matrixEl.innerHTML = rowsHtml.join("");
+    }
+
+    const listEl = document.getElementById("inspector-products-list");
     if (!prods.length) {
       listEl.innerHTML = '<li class="empty-state">Este rack aún no tiene productos asignados.</li>';
     } else {
@@ -252,6 +291,7 @@ WMS.racks2d = (function () {
     renderMainMap();
     renderInspector();
     if (WMS.inventory) WMS.inventory.populateRackSelect(racks);
+    if (WMS.digitalTwin) WMS.digitalTwin.syncRackSelects(racks);
   }
 
   function bindEvents() {
@@ -337,6 +377,19 @@ WMS.racks2d = (function () {
       }
     });
 
+    document.getElementById("inspector-slots-matrix").addEventListener("click", (e) => {
+      const card = e.target.closest("button[data-pick-level]");
+      if (!card) return;
+      const lvl = card.dataset.pickLevel;
+      const sl = card.dataset.pickSlot;
+      document.getElementById("assign-level").value = lvl;
+      document.getElementById("assign-slot").value = sl;
+      document.querySelectorAll("#inspector-slots-matrix .rack-slot-card").forEach((el) => {
+        el.classList.toggle("active-slot", el === card);
+      });
+      WMS.toast(`Seleccionado Nivel ${lvl} · Posición ${sl}`, "info");
+    });
+
     document.getElementById("inspector-products-list").addEventListener("click", async (e) => {
       const btn = e.target.closest("button[data-unassign-id]");
       if (!btn) return;
@@ -357,5 +410,6 @@ WMS.racks2d = (function () {
     loadWarehouse,
     renderMapInto,
     syncProductSelector,
+    getRacks: () => racks,
   };
 })();

@@ -56,7 +56,7 @@ def init_db() -> None:
                 width INTEGER NOT NULL DEFAULT 2,
                 height INTEGER NOT NULL DEFAULT 1,
                 levels INTEGER NOT NULL DEFAULT 3,
-                slots_per_level INTEGER NOT NULL DEFAULT 4,
+                slots_per_level INTEGER NOT NULL DEFAULT 2,
                 color TEXT NOT NULL DEFAULT '#3b82f6',
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
@@ -93,6 +93,7 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 import_id INTEGER REFERENCES excel_imports(id) ON DELETE CASCADE,
                 route_name TEXT NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'pending',
                 original_distance REAL NOT NULL DEFAULT 0,
                 optimized_distance REAL NOT NULL DEFAULT 0,
@@ -116,3 +117,8 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_picking_items_route ON picking_items(route_id);
             """
         )
+
+        # Migración segura para bases existentes sin columna notes
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(picking_routes)").fetchall()]
+        if "notes" not in cols:
+            conn.execute("ALTER TABLE picking_routes ADD COLUMN notes TEXT NOT NULL DEFAULT ''")

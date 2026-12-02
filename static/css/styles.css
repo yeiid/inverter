@@ -787,3 +787,86 @@ dialog::backdrop {
 .toast.success { border-left-color: var(--success); }
 .toast.warning { border-left-color: var(--warning); }
 .toast.error { border-left-color: var(--danger); }
+
+/* Gemelo Digital & Matriz de 2 Posiciones por Rack */
+.stack-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.alert-success {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #a7f3d0;
+}
+
+.rack-slots-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+}
+
+.rack-level-row {
+  display: grid;
+  grid-template-columns: 52px repeat(auto-fit, minmax(90px, 1fr));
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
+.rack-level-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.rack-slot-card {
+  background: var(--bg);
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.74rem;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.rack-slot-card:hover {
+  border-color: var(--primary);
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.rack-slot-card.occupied {
+  border-style: solid;
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.rack-slot-card.active-slot {
+  outline: 2px solid #facc15;
+}
+
+.rack-slot-title {
+  font-weight: 700;
+  color: var(--muted);
+  font-size: 0.68rem;
+  display: block;
+}
+
+.rack-slot-prod {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+

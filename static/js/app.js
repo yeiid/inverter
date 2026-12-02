@@ -16,6 +16,7 @@ WMS.refreshAll = async function () {
     WMS.racks2d.loadWarehouse(),
     WMS.inventory.loadProducts(),
     WMS.routesExcel.loadRoutes(),
+    WMS.digitalTwin.loadRoutes(),
   ]);
 };
 
@@ -54,6 +55,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   WMS.inventory.bindEvents();
   WMS.racks2d.bindEvents();
   WMS.routesExcel.bindEvents();
+  WMS.digitalTwin.bindEvents();
 
   await WMS.refreshAll();
 });

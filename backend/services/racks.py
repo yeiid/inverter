@@ -81,7 +81,7 @@ def create_rack(data: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
     width = max(1, min(6, int(data.get("width", 2))))
     height = max(1, min(6, int(data.get("height", 1))))
     levels = max(1, min(10, int(data.get("levels", 3))))
-    slots_per_level = max(1, min(20, int(data.get("slots_per_level", 4))))
+    slots_per_level = max(1, min(20, int(data.get("slots_per_level", 2))))
     color = str(data.get("color", "#3b82f6")).strip() or "#3b82f6"
 
     if x < 0 or y < 0 or x + width > cfg["grid_cols"] or y + height > cfg["grid_rows"]:
@@ -164,22 +164,22 @@ def delete_rack(rack_id: int) -> Tuple[Dict[str, Any], int]:
 
 
 def seed_demo_layout() -> Dict[str, Any]:
-    """Crea una distribución inicial de racks 2D y productos demo si la bodega está vacía."""
+    """Crea una distribución inicial de racks 2D (2 posiciones por nivel) y productos demo."""
     with db_session() as conn:
         existing_racks = conn.execute("SELECT COUNT(*) AS c FROM racks").fetchone()["c"]
         if existing_racks > 0:
             return {"seeded": False, "message": "La bodega ya tiene racks creados."}
 
         demo_racks = [
-            ("R-A1", "Rack A1 - Alta Rotación", "Pasillo A", 2, 1, 3, 1, 3, 4, "#3b82f6"),
-            ("R-A2", "Rack A2 - Alta Rotación", "Pasillo A", 6, 1, 3, 1, 3, 4, "#3b82f6"),
-            ("R-A3", "Rack A3 - Alta Rotación", "Pasillo A", 10, 1, 3, 1, 3, 4, "#3b82f6"),
-            ("R-B1", "Rack B1 - Media Rotación", "Pasillo B", 2, 4, 3, 1, 4, 4, "#10b981"),
-            ("R-B2", "Rack B2 - Media Rotación", "Pasillo B", 6, 4, 3, 1, 4, 4, "#10b981"),
-            ("R-B3", "Rack B3 - Media Rotación", "Pasillo B", 10, 4, 3, 1, 4, 4, "#10b981"),
-            ("R-C1", "Rack C1 - Voluminosos", "Pasillo C", 2, 7, 3, 1, 2, 3, "#f59e0b"),
-            ("R-C2", "Rack C2 - Voluminosos", "Pasillo C", 6, 7, 3, 1, 2, 3, "#f59e0b"),
-            ("R-C3", "Rack C3 - Voluminosos", "Pasillo C", 10, 7, 3, 1, 2, 3, "#f59e0b"),
+            ("R-A1", "Rack A1 - Alta Rotación", "Pasillo A", 2, 1, 3, 1, 3, 2, "#3b82f6"),
+            ("R-A2", "Rack A2 - Alta Rotación", "Pasillo A", 6, 1, 3, 1, 3, 2, "#3b82f6"),
+            ("R-A3", "Rack A3 - Alta Rotación", "Pasillo A", 10, 1, 3, 1, 3, 2, "#3b82f6"),
+            ("R-B1", "Rack B1 - Media Rotación", "Pasillo B", 2, 4, 3, 1, 4, 2, "#10b981"),
+            ("R-B2", "Rack B2 - Media Rotación", "Pasillo B", 6, 4, 3, 1, 4, 2, "#10b981"),
+            ("R-B3", "Rack B3 - Media Rotación", "Pasillo B", 10, 4, 3, 1, 4, 2, "#10b981"),
+            ("R-C1", "Rack C1 - Voluminosos", "Pasillo C", 2, 7, 3, 1, 2, 2, "#f59e0b"),
+            ("R-C2", "Rack C2 - Voluminosos", "Pasillo C", 6, 7, 3, 1, 2, 2, "#f59e0b"),
+            ("R-C3", "Rack C3 - Voluminosos", "Pasillo C", 10, 7, 3, 1, 2, 2, "#f59e0b"),
         ]
         rack_ids = {}
         for r in demo_racks:
@@ -197,9 +197,9 @@ def seed_demo_layout() -> Dict[str, Any]:
             ("7701001000028", "INV-002", "Inversor Híbrido 5kW", "inversor hibrido 5kw", "Inversores", 8, rack_ids["R-A3"], 1, 2),
             ("7701001000035", "BAT-010", "Batería Litio 48V 100Ah", "bateria litio 48v 100ah", "Baterías", 15, rack_ids["R-C3"], 1, 1),
             ("7701001000042", "PAN-550", "Panel Solar 550W Mono", "panel solar 550w mono", "Paneles", 40, rack_ids["R-C1"], 1, 2),
-            ("7701001000059", "CON-MC4", "Conector MC4 Par IP67", "conector mc4 par ip67", "Accesorios", 120, rack_ids["R-A2"], 2, 3),
+            ("7701001000059", "CON-MC4", "Conector MC4 Par IP67", "conector mc4 par ip67", "Accesorios", 120, rack_ids["R-A2"], 2, 1),
             ("7701001000066", "CAB-006", "Cable Solar 6mm Rojo (Rollo)", "cable solar 6mm rojo rollo", "Cableado", 25, rack_ids["R-B1"], 2, 1),
-            ("7701001000073", "BRE-DC2", "Breaker DC 2P 63A", "breaker dc 2p 63a", "Protección", 35, rack_ids["R-B2"], 1, 4),
+            ("7701001000073", "BRE-DC2", "Breaker DC 2P 63A", "breaker dc 2p 63a", "Protección", 35, rack_ids["R-B2"], 1, 2),
             ("7701001000080", "DPS-1000", "Protector Sobretensión DPS 1000V", "protector sobretension dps 1000v", "Protección", 20, rack_ids["R-B3"], 3, 2),
         ]
         for p in demo_products:

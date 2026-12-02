@@ -53,6 +53,9 @@
     <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="inventory">
       📷 Escáner e Inventario
     </button>
+    <button type="button" class="tab" role="tab" aria-selected="false" data-tab="digital-twin">
+      🧭 Rutas (Gemelo Digital)
+    </button>
     <button type="button" class="tab" role="tab" aria-selected="false" data-tab="racks">
       🗺️ Mapa de Racks 2D
     </button>
@@ -201,7 +204,174 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 2: MAPA DE RACKS 2D ==================== -->
+    <!-- ==================== TAB 2: RUTAS (GEMELO DIGITAL 2-EN-1) ==================== -->
+    <section id="tab-digital-twin" class="tab-panel">
+      <div class="grid-2col">
+        <!-- Columna izquierda: Crear/elegir ruta + Escáner QR 2-en-1 -->
+        <div class="stack-col">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>1. Rutas del Momento</h2>
+                <p class="helper-text">Crea una ruta que te acaban de entregar o selecciona una activa para armar su gemelo digital.</p>
+              </div>
+            </div>
+            <form id="dt-new-route-form" class="form-grid">
+              <div class="form-field">
+                <label for="dt-route-name">Nombre de la Ruta *</label>
+                <input type="text" id="dt-route-name" required placeholder="Ej. Ruta Norte - Hoy" />
+              </div>
+              <div class="form-field">
+                <label for="dt-route-notes">Notas / Vehículo</label>
+                <input type="text" id="dt-route-notes" placeholder="Ej. Camión 2 · 18 ítems" />
+              </div>
+              <div class="form-actions full">
+                <button type="submit" class="btn btn-primary btn-sm">+ Crear Ruta Activa</button>
+              </div>
+            </form>
+
+            <hr class="divider" />
+            <div id="dt-routes-list" class="routes-list">
+              <p class="empty-state">Aún no hay rutas creadas. Crea una arriba o importa un Excel.</p>
+            </div>
+          </article>
+
+          <article class="card" id="dt-capture-card">
+            <div class="card-header">
+              <div>
+                <h2>2. Captura QR / Código + Cantidad</h2>
+                <p class="helper-text">Valida en vivo contra la base de datos: si el producto no existe, lo crea en el inventario y lo agrega a la ruta en 1 paso.</p>
+              </div>
+              <span class="pill pill-info">2 en 1</span>
+            </div>
+
+            <div id="dt-no-route-msg" class="alert alert-info">
+              Selecciona o crea una ruta arriba para empezar a capturar productos con QR/código de barras.
+            </div>
+
+            <div id="dt-capture-workspace" class="hidden">
+              <div class="scanner-box">
+                <div id="dt-camera-reader" class="camera-reader hidden"></div>
+                <div class="scanner-controls">
+                  <button type="button" id="btn-dt-start-camera" class="btn btn-primary btn-sm">
+                    📷 Capturar QR / Código
+                  </button>
+                  <button type="button" id="btn-dt-stop-camera" class="btn btn-danger btn-sm hidden">
+                    ⏹ Detener Cámara
+                  </button>
+                  <button type="button" id="btn-dt-sim-scan" class="btn btn-ghost btn-sm">
+                    🎲 Simular QR
+                  </button>
+                </div>
+                <p id="dt-camera-status" class="helper-text">
+                  Apunta al código QR o de barras del producto físico para validarlo al instante.
+                </p>
+              </div>
+
+              <!-- Estado de validación contra BD -->
+              <div id="dt-db-found" class="alert alert-success hidden" role="status"></div>
+              <div id="dt-db-missing" class="alert alert-warning hidden" role="status"></div>
+
+              <form id="dt-scan-form" class="form-grid">
+                <div class="form-field">
+                  <label for="dt-barcode">Código QR / Barras *</label>
+                  <input type="text" id="dt-barcode" required placeholder="Escanea o escribe..." autocomplete="off" />
+                </div>
+                <div class="form-field">
+                  <label for="dt-quantity">Cantidad en Ruta *</label>
+                  <input type="number" id="dt-quantity" value="1" min="1" step="any" required />
+                </div>
+
+                <!-- Campos rápidos solo cuando el producto NO existe en BD -->
+                <div id="dt-new-product-fields" class="form-grid full hidden">
+                  <div class="form-field full">
+                    <label for="dt-new-name">Nombre del Producto (se creará en BD) *</label>
+                    <input type="text" id="dt-new-name" placeholder="Ej. Inversor Híbrido 8kW" />
+                  </div>
+                  <div class="form-field">
+                    <label for="dt-new-category">Categoría</label>
+                    <input type="text" id="dt-new-category" placeholder="Ej. Inversores" />
+                  </div>
+                  <div class="form-field">
+                    <label for="dt-new-stock">Stock inicial en Bodega</label>
+                    <input type="number" id="dt-new-stock" value="10" min="0" />
+                  </div>
+                  <div class="form-field">
+                    <label for="dt-new-rack">Ubicar en Rack (opcional)</label>
+                    <select id="dt-new-rack">
+                      <option value="">-- Ubicar después --</option>
+                    </select>
+                  </div>
+                  <div class="form-field">
+                    <label for="dt-new-slot">Nivel / Posición (1 o 2)</label>
+                    <div class="toolbar">
+                      <input type="number" id="dt-new-level" value="1" min="1" max="10" class="input-xs" title="Nivel" />
+                      <select id="dt-new-slot" style="width:auto;flex:1;">
+                        <option value="1">Posición 1 (Lado A)</option>
+                        <option value="2">Posición 2 (Lado B)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-actions full">
+                  <button type="submit" id="btn-dt-submit-item" class="btn btn-success">
+                    + Agregar Producto a la Ruta
+                  </button>
+                </div>
+              </form>
+            </div>
+          </article>
+        </div>
+
+        <!-- Columna derecha: Gemelo Digital 2D + Tabla de productos de la ruta -->
+        <div class="stack-col">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="dt-active-title">3. Gemelo Digital de la Ruta</h2>
+                <p id="dt-active-summary" class="helper-text">
+                  Aquí verás reflejados en el mapa 2D los productos de la ruta y cuáles faltan por acomodar en su rack.
+                </p>
+              </div>
+              <div id="dt-active-actions" class="toolbar hidden">
+                <a id="dt-export-btn" href="#" class="btn btn-success btn-sm">⬇️ Exportar Excel</a>
+              </div>
+            </div>
+
+            <div class="warehouse-scroll">
+              <div id="dt-map-2d" class="warehouse-grid compact-grid" aria-label="Gemelo digital 2D de la ruta"></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h3>Productos en esta Ruta</h3>
+              <span id="dt-unlocated-pill" class="pill pill-warning hidden"></span>
+            </div>
+
+            <div tabindex="0" role="region" aria-label="Productos de la ruta activa" class="table-wrapper">
+              <table class="responsive-table">
+                <thead>
+                  <tr>
+                    <th>Paso</th>
+                    <th>Producto / Código</th>
+                    <th>Cant.</th>
+                    <th>Rack (2 Pos.)</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody id="dt-items-tbody">
+                  <tr><td colspan="5" class="empty-cell">Selecciona o crea una ruta para ver sus productos.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: MAPA DE RACKS 2D ==================== -->
     <section id="tab-racks" class="tab-panel">
       <div class="racks-layout">
         <article class="card">
@@ -209,7 +379,7 @@
             <div>
               <h2>Plano 2D de la Bodega</h2>
               <p class="helper-text">
-                Haz clic en una celda vacía para crear un rack o haz clic en un rack existente para gestionar sus productos.
+                Haz clic en una celda vacía para crear un rack o haz clic en un rack existente para gestionar sus 2 posiciones por nivel.
               </p>
             </div>
             <div class="toolbar">
@@ -239,7 +409,7 @@
             <h2 id="inspector-title">Inspector de Rack</h2>
           </div>
           <div id="inspector-empty" class="empty-state">
-            Selecciona un rack en el mapa 2D para ver sus niveles, mover su posición o asignarle productos inventariados.
+            Selecciona un rack en el mapa 2D para ver sus niveles (Posición 1 y Posición 2), moverlo o asignarle productos.
           </div>
           <div id="inspector-content" class="hidden">
             <div class="rack-meta" id="inspector-meta"></div>
@@ -248,6 +418,10 @@
               <button type="button" id="btn-edit-selected-rack" class="btn btn-secondary btn-sm">✏️ Editar / Mover</button>
               <button type="button" id="btn-delete-selected-rack" class="btn btn-danger btn-sm">🗑️ Eliminar Rack</button>
             </div>
+
+            <hr class="divider" />
+            <h3>Vista de Posiciones del Rack (Clic para seleccionar)</h3>
+            <div id="inspector-slots-matrix" class="rack-slots-matrix"></div>
 
             <hr class="divider" />
             <h3>Asignar Producto a este Rack</h3>
@@ -261,7 +435,7 @@
                 <input type="number" id="assign-level" value="1" min="1" max="10" />
               </div>
               <div class="form-field">
-                <label for="assign-slot">Posición</label>
+                <label for="assign-slot">Posición (1 = Lado A, 2 = Lado B)</label>
                 <input type="number" id="assign-slot" value="1" min="1" max="20" />
               </div>
               <div class="form-actions full">
@@ -442,8 +616,8 @@
         <input type="number" id="rack-levels" min="1" max="10" value="3" />
       </div>
       <div class="form-field">
-        <label for="rack-slots">Posiciones por nivel</label>
-        <input type="number" id="rack-slots" min="1" max="20" value="4" />
+        <label for="rack-slots">Posiciones por nivel (ej. 2)</label>
+        <input type="number" id="rack-slots" min="1" max="20" value="2" />
       </div>
       <div class="form-field full">
         <label for="rack-color">Color en el Mapa 2D</label>
@@ -456,6 +630,34 @@
     </form>
   </dialog>
 
+  <!-- ==================== MODAL RÁPIDO PARA ACOMODAR PRODUCTO EN RACK (2 POSICIONES) ==================== -->
+  <dialog id="quick-locate-dialog" closedby="any" aria-labelledby="quick-locate-title">
+    <h1 id="quick-locate-title" class="dialog-title">Ubicar Producto en Rack</h1>
+    <p id="quick-locate-product-label" class="helper-text" style="margin-bottom:0.85rem;"></p>
+    <form id="quick-locate-form" class="form-grid">
+      <input type="hidden" id="ql-product-id" />
+      <div class="form-field full">
+        <label for="ql-rack-id">Rack 2D *</label>
+        <select id="ql-rack-id" required autofocus></select>
+      </div>
+      <div class="form-field">
+        <label for="ql-level">Nivel</label>
+        <input type="number" id="ql-level" value="1" min="1" max="10" required />
+      </div>
+      <div class="form-field">
+        <label for="ql-slot">Posición en el Rack</label>
+        <select id="ql-slot">
+          <option value="1">Posición 1 (Lado A)</option>
+          <option value="2">Posición 2 (Lado B)</option>
+        </select>
+      </div>
+      <div class="dialog-actions full">
+        <button type="button" id="btn-cancel-ql-dialog" class="btn btn-ghost">Cancelar</button>
+        <button type="submit" class="btn btn-primary">📍 Guardar Ubicación</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Toast de notificaciones -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
@@ -464,6 +666,7 @@
   <script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
   <script src="{{ url_for('static', filename='js/racks2d.js') }}"></script>
   <script src="{{ url_for('static', filename='js/routes_excel.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/digital_twin.js') }}"></script>
   <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>
