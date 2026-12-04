@@ -16,15 +16,17 @@ def _clean_header(val: Any, idx: int) -> str:
 
 
 def _suggest_mapping(headers: List[str]) -> Dict[str, str]:
-    """Sugiere automáticamente qué columna corresponde a Ruta, Código, Nombre y Cantidad."""
-    mapping = {"route_col": "", "barcode_col": "", "name_col": "", "qty_col": ""}
+    """Sugiere automáticamente qué columna corresponde a Ruta, Código, Nombre, Cantidad y Comercial."""
+    mapping = {"route_col": "", "barcode_col": "", "name_col": "", "qty_col": "", "commercial_col": ""}
 
     def match_any(h: str, keywords: List[str]) -> bool:
         low = h.lower()
         return any(k in low for k in keywords)
 
     for h in headers:
-        if not mapping["route_col"] and match_any(h, ["ruta", "route", "pedido", "orden", "despacho", "zona"]):
+        if not mapping["commercial_col"] and match_any(h, ["comercial", "vendedor", "asesor", "ejecutivo", "sector"]):
+            mapping["commercial_col"] = h
+        elif not mapping["route_col"] and match_any(h, ["ruta", "route", "pedido", "orden", "despacho", "zona"]):
             mapping["route_col"] = h
         elif not mapping["barcode_col"] and match_any(h, ["codigo", "código", "barcode", "ean", "sku", "ref", "barras"]):
             mapping["barcode_col"] = h
@@ -113,6 +115,7 @@ def group_rows_by_route(
     barcode_col = mapping.get("barcode_col", "")
     name_col = mapping.get("name_col", "")
     qty_col = mapping.get("qty_col", "")
+    commercial_col = mapping.get("commercial_col", "")
 
     grouped: Dict[str, List[Dict[str, Any]]] = {}
     for idx, row in enumerate(rows, start=1):
@@ -124,6 +127,7 @@ def group_rows_by_route(
         barcode = normalize_barcode(raw_barcode)
         product_name = str(row.get(name_col, "")).strip() if name_col else ""
         quantity = parse_number(row.get(qty_col), 1.0) if qty_col else 1.0
+        commercial_name = str(row.get(commercial_col, "")).strip() if commercial_col else ""
 
         if not barcode and not product_name:
             continue
@@ -134,6 +138,7 @@ def group_rows_by_route(
                 "barcode": barcode,
                 "product_name": product_name,
                 "quantity": quantity,
+                "commercial_name": commercial_name,
                 "extra": row,
             }
         )
@@ -141,12 +146,12 @@ def group_rows_by_route(
 
 
 def generate_sample_excel_bytes() -> bytes:
-    """Genera un Excel de ejemplo con 2 rutas desordenadas para probar la optimización de picking."""
+    """Genera un Excel de ejemplo con 2 rutas sectorizadas por comercial."""
     wb = Workbook()
     ws = wb.active
     ws.title = "Rutas_Picking"
 
-    headers = ["Ruta", "Codigo_Barras", "Producto", "Cantidad", "Cliente", "Observacion"]
+    headers = ["Ruta", "Comercial", "Codigo_Barras", "Producto", "Cantidad", "Cliente", "Observacion"]
     ws.append(headers)
 
     header_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
@@ -158,17 +163,17 @@ def generate_sample_excel_bytes() -> bytes:
 
     sample_rows = [
         # Ruta Norte intencionalmente desordenada (salta entre C3, A1, B3, C1, A2)
-        ["Ruta Norte", "7701001000035", "Batería Litio 48V 100Ah", 2, "SolarTech SAS", "Frágil"],
-        ["Ruta Norte", "7701001000011", "Inversor Solar 3kW", 1, "SolarTech SAS", ""],
-        ["Ruta Norte", "7701001000080", "Protector Sobretensión DPS 1000V", 4, "Energía Verde", ""],
-        ["Ruta Norte", "7701001000042", "Panel Solar 550W Mono", 6, "SolarTech SAS", "Estiba"],
-        ["Ruta Norte", "7701001000059", "Conector MC4 Par IP67", 10, "Energía Verde", ""],
-        ["Ruta Norte", "7701001000066", "Cable Solar 6mm Rojo (Rollo)", 2, "Energía Verde", ""],
+        ["Ruta Norte", "Carlos Ruiz (Norte)", "7701001000035", "Batería Litio 48V 100Ah", 2, "SolarTech SAS", "Frágil"],
+        ["Ruta Norte", "Carlos Ruiz (Norte)", "7701001000011", "Inversor Solar 3kW", 1, "SolarTech SAS", ""],
+        ["Ruta Norte", "Carlos Ruiz (Norte)", "7701001000080", "Protector Sobretensión DPS 1000V", 4, "Energía Verde", ""],
+        ["Ruta Norte", "Carlos Ruiz (Norte)", "7701001000042", "Panel Solar 550W Mono", 6, "SolarTech SAS", "Estiba"],
+        ["Ruta Norte", "Carlos Ruiz (Norte)", "7701001000059", "Conector MC4 Par IP67", 10, "Energía Verde", ""],
+        ["Ruta Norte", "Carlos Ruiz (Norte)", "7701001000066", "Cable Solar 6mm Rojo (Rollo)", 2, "Energía Verde", ""],
         # Ruta Sur
-        ["Ruta Sur", "7701001000028", "Inversor Híbrido 5kW", 1, "ElectroSur", "Urgente"],
-        ["Ruta Sur", "7701001000073", "Breaker DC 2P 63A", 5, "ElectroSur", ""],
-        ["Ruta Sur", "7701001000042", "Panel Solar 550W Mono", 4, "ElectroSur", ""],
-        ["Ruta Sur", "7701001000011", "Inversor Solar 3kW", 2, "EcoHogar", ""],
+        ["Ruta Sur", "Andrés Pérez (Sur)", "7701001000028", "Inversor Híbrido 5kW", 1, "ElectroSur", "Urgente"],
+        ["Ruta Sur", "Andrés Pérez (Sur)", "7701001000073", "Breaker DC 2P 63A", 5, "ElectroSur", ""],
+        ["Ruta Sur", "Andrés Pérez (Sur)", "7701001000042", "Panel Solar 550W Mono", 4, "ElectroSur", ""],
+        ["Ruta Sur", "Andrés Pérez (Sur)", "7701001000011", "Inversor Solar 3kW", 2, "EcoHogar", ""],
     ]
     for r in sample_rows:
         ws.append(r)

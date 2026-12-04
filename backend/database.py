@@ -114,11 +114,27 @@ def init_db() -> None:
                 extra_json TEXT NOT NULL DEFAULT '{}'
             );
 
+            CREATE TABLE IF NOT EXISTS commercials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT UNIQUE NOT NULL,
+                name TEXT NOT NULL,
+                sector TEXT NOT NULL DEFAULT '',
+                color TEXT NOT NULL DEFAULT '#3b82f6',
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
             CREATE INDEX IF NOT EXISTS idx_picking_items_route ON picking_items(route_id);
             """
         )
 
-        # Migración segura para bases existentes sin columna notes
-        cols = [r["name"] for r in conn.execute("PRAGMA table_info(picking_routes)").fetchall()]
-        if "notes" not in cols:
-            conn.execute("ALTER TABLE picking_routes ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+        # Migraciones seguras para bases de datos existentes
+        def ensure_column(table: str, col: str, definition: str) -> None:
+            cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
+            if col not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {definition}")
+
+        ensure_column("picking_routes", "notes", "TEXT NOT NULL DEFAULT ''")
+        ensure_column("racks", "commercial_id", "INTEGER REFERENCES commercials(id) ON DELETE SET NULL")
+        ensure_column("products", "commercial_id", "INTEGER REFERENCES commercials(id) ON DELETE SET NULL")
+        ensure_column("picking_routes", "commercial_id", "INTEGER REFERENCES commercials(id) ON DELETE SET NULL")

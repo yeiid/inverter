@@ -5,6 +5,14 @@ from typing import Any, Dict, List
 from flask import Blueprint, jsonify, request, send_file
 
 from backend.database import db_session
+from backend.services.barcode_lookup import lookup_barcode_data
+from backend.services.commercials import (
+    create_commercial,
+    delete_commercial,
+    get_or_create_commercial_by_name,
+    list_commercials,
+    update_commercial,
+)
 from backend.services.excel_parser import (
     export_optimized_route_excel_bytes,
     generate_sample_excel_bytes,
@@ -36,24 +44,88 @@ from backend.services.racks import (
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
 
+def _parse_int_arg(name: str):
+    raw = request.args.get(name, "")
+    return int(raw) if raw and raw.isdigit() else None
+
+
+# ---------------------------------------------------------------------------
+# Comerciales (Sectorización) y Extracción Inteligente de Códigos de Barras
+# ---------------------------------------------------------------------------
+@api_bp.get("/commercials")
+def api_list_commercials():
+    return jsonify({"commercials": list_commercials()})
+
+
+@api_bp.post("/commercials")
+def api_create_commercial():
+    data = request.get_json(silent=True) or {}
+    payload, status = create_commercial(data)
+    return jsonify(payload), status
+
+
+@api_bp.put("/commercials/<int:commercial_id>")
+def api_update_commercial(commercial_id: int):
+    data = request.get_json(silent=True) or {}
+    payload, status = update_commercial(commercial_id, data)
+    return jsonify(payload), status
+
+
+@api_bp.delete("/commercials/<int:commercial_id>")
+def api_delete_commercial(commercial_id: int):
+    payload, status = delete_commercial(commercial_id)
+    return jsonify(payload), status
+
+
+@api_bp.get("/barcode/lookup")
+def api_barcode_lookup():
+    """Extrae datos del código de barras / QR (BD local + QR estructurado/GS1 + catálogos públicos EAN/UPC)."""
+    code = request.args.get("code", "")
+    allow_ext = request.args.get("external", "1").lower() not in ("0", "false", "no")
+    return jsonify(lookup_barcode_data(code, allow_external=allow_ext))
+
+
 # ---------------------------------------------------------------------------
 # Dashboard / Resumen
 # ---------------------------------------------------------------------------
 @api_bp.get("/dashboard")
 def get_dashboard():
+    commercial_id = _parse_int_arg("commercial_id")
     with db_session() as conn:
-        prod_stats = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total_products,
-                COALESCE(SUM(stock), 0) AS total_stock,
-                SUM(CASE WHEN rack_id IS NOT NULL THEN 1 ELSE 0 END) AS located_products,
-                SUM(CASE WHEN rack_id IS NULL THEN 1 ELSE 0 END) AS unlocated_products
-            FROM products
-            """
-        ).fetchone()
-        rack_count = conn.execute("SELECT COUNT(*) AS c FROM racks").fetchone()["c"]
-        route_count = conn.execute("SELECT COUNT(*) AS c FROM picking_routes").fetchone()["c"]
+        if commercial_id is not None:
+            prod_stats = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_products,
+                    COALESCE(SUM(stock), 0) AS total_stock,
+                    SUM(CASE WHEN rack_id IS NOT NULL THEN 1 ELSE 0 END) AS located_products,
+                    SUM(CASE WHEN rack_id IS NULL THEN 1 ELSE 0 END) AS unlocated_products
+                FROM products
+                WHERE commercial_id = ?
+                """,
+                (commercial_id,),
+            ).fetchone()
+            rack_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM racks WHERE commercial_id = ?", (commercial_id,)
+            ).fetchone()["c"]
+            route_count = conn.execute(
+                "SELECT COUNT(*) AS c FROM picking_routes WHERE commercial_id = ?", (commercial_id,)
+            ).fetchone()["c"]
+        else:
+            prod_stats = conn.execute(
+                """
+                SELECT
+                    COUNT(*) AS total_products,
+                    COALESCE(SUM(stock), 0) AS total_stock,
+                    SUM(CASE WHEN rack_id IS NOT NULL THEN 1 ELSE 0 END) AS located_products,
+                    SUM(CASE WHEN rack_id IS NULL THEN 1 ELSE 0 END) AS unlocated_products
+                FROM products
+                """
+            ).fetchone()
+            rack_count = conn.execute("SELECT COUNT(*) AS c FROM racks").fetchone()["c"]
+            route_count = conn.execute("SELECT COUNT(*) AS c FROM picking_routes").fetchone()["c"]
+
+        commercial_count = conn.execute("SELECT COUNT(*) AS c FROM commercials").fetchone()["c"]
 
     return jsonify(
         {
@@ -63,6 +135,7 @@ def get_dashboard():
             "unlocated_products": prod_stats["unlocated_products"] or 0,
             "total_racks": rack_count,
             "total_routes": route_count,
+            "total_commercials": commercial_count,
         }
     )
 
@@ -73,10 +146,15 @@ def get_dashboard():
 @api_bp.get("/products")
 def api_list_products():
     search = request.args.get("search", "")
-    rack_id_raw = request.args.get("rack_id")
-    rack_id = int(rack_id_raw) if rack_id_raw and rack_id_raw.isdigit() else None
+    rack_id = _parse_int_arg("rack_id")
+    commercial_id = _parse_int_arg("commercial_id")
     only_unassigned = request.args.get("unassigned", "").lower() in ("1", "true", "yes")
-    products = list_products(search=search, rack_id=rack_id, only_unassigned=only_unassigned)
+    products = list_products(
+        search=search,
+        rack_id=rack_id,
+        only_unassigned=only_unassigned,
+        commercial_id=commercial_id,
+    )
     return jsonify({"products": products})
 
 
@@ -132,10 +210,11 @@ def api_delete_product(product_id: int):
 # ---------------------------------------------------------------------------
 @api_bp.get("/warehouse")
 def api_get_warehouse():
+    commercial_id = _parse_int_arg("commercial_id")
     return jsonify(
         {
             "config": get_warehouse_config(),
-            "racks": list_racks(),
+            "racks": list_racks(commercial_id=commercial_id),
         }
     )
 
@@ -267,7 +346,19 @@ def api_import_excel():
     if not grouped:
         return jsonify({"error": "No se encontraron filas válidas con el mapeo seleccionado."}), 400
 
+    fallback_commercial_raw = request.form.get("commercial_id", "")
+    fallback_commercial_id = int(fallback_commercial_raw) if fallback_commercial_raw.isdigit() else None
+
     created_routes = []
+    # Pre-resolver comerciales por nombre fuera de la transacción principal para evitar lock en SQLite
+    route_commercial_ids: Dict[str, Any] = {}
+    for route_name, route_items in grouped.items():
+        first_com = next((it.get("commercial_name") for it in route_items if it.get("commercial_name")), "")
+        if first_com:
+            route_commercial_ids[route_name] = get_or_create_commercial_by_name(first_com)
+        else:
+            route_commercial_ids[route_name] = fallback_commercial_id
+
     with db_session() as conn:
         imp_cur = conn.execute(
             "INSERT INTO excel_imports (filename, headers_json, mapping_json) VALUES (?, ?, ?)",
@@ -281,12 +372,13 @@ def api_import_excel():
 
         for route_name, route_items in grouped.items():
             opt = _enrich_and_optimize_items(route_items, conn)
+            com_id = route_commercial_ids.get(route_name)
             r_cur = conn.execute(
                 """
-                INSERT INTO picking_routes (import_id, route_name, status, original_distance, optimized_distance)
-                VALUES (?, ?, 'pending', ?, ?)
+                INSERT INTO picking_routes (import_id, route_name, commercial_id, status, original_distance, optimized_distance)
+                VALUES (?, ?, ?, 'pending', ?, ?)
                 """,
-                (import_id, route_name, opt["original_distance"], opt["optimized_distance"]),
+                (import_id, route_name, com_id, opt["original_distance"], opt["optimized_distance"]),
             )
             route_id = r_cur.lastrowid
 
@@ -314,6 +406,7 @@ def api_import_excel():
                 {
                     "id": route_id,
                     "route_name": route_name,
+                    "commercial_id": com_id,
                     "item_count": len(opt["items"]),
                     "original_distance": opt["original_distance"],
                     "optimized_distance": opt["optimized_distance"],
@@ -325,7 +418,15 @@ def api_import_excel():
 
 
 def _load_route_detail(route_id: int, conn) -> Dict[str, Any]:
-    route_row = conn.execute("SELECT * FROM picking_routes WHERE id = ?", (route_id,)).fetchone()
+    route_row = conn.execute(
+        """
+        SELECT pr.*, c.code AS commercial_code, c.name AS commercial_name, c.color AS commercial_color
+        FROM picking_routes pr
+        LEFT JOIN commercials c ON pr.commercial_id = c.id
+        WHERE pr.id = ?
+        """,
+        (route_id,),
+    ).fetchone()
     if not route_row:
         return {}
     route = dict(route_row)
@@ -378,20 +479,29 @@ def _load_route_detail(route_id: int, conn) -> Dict[str, Any]:
 
 @api_bp.get("/routes")
 def api_list_routes():
+    commercial_id = _parse_int_arg("commercial_id")
+    where_sql = "WHERE pr.commercial_id = ?" if commercial_id is not None else ""
+    params = [commercial_id] if commercial_id is not None else []
     with db_session() as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT
                 pr.*,
+                c.code AS commercial_code,
+                c.name AS commercial_name,
+                c.color AS commercial_color,
                 ei.filename,
                 COUNT(pi.id) AS total_items,
                 SUM(CASE WHEN pi.status = 'picked' THEN 1 ELSE 0 END) AS picked_items
             FROM picking_routes pr
+            LEFT JOIN commercials c ON pr.commercial_id = c.id
             LEFT JOIN excel_imports ei ON pr.import_id = ei.id
             LEFT JOIN picking_items pi ON pi.route_id = pr.id
+            {where_sql}
             GROUP BY pr.id
             ORDER BY pr.id DESC
-            """
+            """,
+            params,
         ).fetchall()
         routes = []
         for r in rows:
@@ -552,16 +662,19 @@ def api_create_manual_route():
     data = request.get_json(silent=True) or {}
     route_name = str(data.get("route_name", "")).strip()
     notes = str(data.get("notes", "")).strip()
+    commercial_id = data.get("commercial_id") or None
+    if commercial_id == "":
+        commercial_id = None
     if not route_name:
         return jsonify({"error": "El nombre de la ruta es obligatorio (ej. Ruta Norte - Hoy)."}), 400
 
     with db_session() as conn:
         cur = conn.execute(
             """
-            INSERT INTO picking_routes (import_id, route_name, notes, status, original_distance, optimized_distance)
-            VALUES (NULL, ?, ?, 'pending', 0, 0)
+            INSERT INTO picking_routes (import_id, route_name, notes, commercial_id, status, original_distance, optimized_distance)
+            VALUES (NULL, ?, ?, ?, 'pending', 0, 0)
             """,
-            (route_name, notes),
+            (route_name, notes, commercial_id),
         )
         route = _load_route_detail(cur.lastrowid, conn)
         return jsonify({"route": route}), 201
@@ -601,6 +714,13 @@ def api_route_scan_add(route_id: int):
                 }
             ), 200
 
+        commercial_id = data.get("commercial_id") or None
+        if commercial_id in ("", None):
+            with db_session() as conn:
+                r_row = conn.execute("SELECT commercial_id FROM picking_routes WHERE id = ?", (route_id,)).fetchone()
+                if r_row and r_row["commercial_id"]:
+                    commercial_id = r_row["commercial_id"]
+
         prod_payload = {
             "barcode": barcode,
             "name": data.get("name", ""),
@@ -610,6 +730,7 @@ def api_route_scan_add(route_id: int):
             "rack_id": data.get("rack_id") or None,
             "rack_level": data.get("rack_level", 1),
             "rack_slot": data.get("rack_slot", 1),
+            "commercial_id": commercial_id,
             "confirm_similar_name": bool(data.get("confirm_similar_name", True)),
         }
         res, status = create_product(prod_payload)

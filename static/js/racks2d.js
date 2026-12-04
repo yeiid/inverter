@@ -49,11 +49,11 @@ WMS.racks2d = (function () {
       if (interactive && r.id === selectedRackId) el.classList.add("selected");
       el.style.gridColumn = `${r.x + 1} / span ${r.width}`;
       el.style.gridRow = `${r.y + 1} / span ${r.height}`;
-      el.style.background = r.color || "#3b82f6";
-      el.title = `${r.code} (${r.aisle || "General"}) · ${r.product_count} productos`;
+      el.style.background = r.color || r.commercial_color || "#3b82f6";
+      el.title = `${r.code} (${r.aisle || "General"})${r.commercial_name ? ` · ${r.commercial_name}` : ""} · ${r.product_count} productos`;
       el.innerHTML = `
         <span class="rack-block-code">${WMS.escapeHtml(r.code)}</span>
-        <span class="rack-block-sub">${r.product_count || 0} prod · ${r.aisle ? WMS.escapeHtml(r.aisle) : `${r.levels}N`}</span>
+        <span class="rack-block-sub">${r.product_count || 0} prod · ${WMS.escapeHtml(r.commercial_code || r.aisle || `${r.levels}N`)}</span>
       `;
       if (interactive) {
         el.addEventListener("click", (e) => {
@@ -162,6 +162,8 @@ WMS.racks2d = (function () {
     document.getElementById("rack-height").value = prefill.height ?? 1;
     document.getElementById("rack-levels").value = prefill.levels ?? 3;
     document.getElementById("rack-slots").value = prefill.slots_per_level ?? 2;
+    const defaultCom = prefill.commercial_id ?? (WMS.commercials ? WMS.commercials.getSelectedId() : "");
+    document.getElementById("rack-commercial").value = defaultCom || "";
     document.getElementById("rack-color").value = prefill.color || "#3b82f6";
 
     dialog.showModal();
@@ -193,8 +195,8 @@ WMS.racks2d = (function () {
     document.getElementById("inspector-meta").innerHTML = `
       <div><strong>Pasillo:</strong> ${WMS.escapeHtml(rack.aisle || "General")}</div>
       <div><strong>Coords 2D:</strong> (${rack.x}, ${rack.y})</div>
-      <div><strong>Tamaño:</strong> ${rack.width} × ${rack.height}</div>
       <div><strong>Capacidad:</strong> ${rack.levels} Niv. × ${rack.slots_per_level} Pos.</div>
+      <div><strong>Comercial:</strong> ${WMS.escapeHtml(rack.commercial_name || "General")}</div>
     `;
 
     document.getElementById("assign-level").max = rack.levels;
@@ -284,7 +286,9 @@ WMS.racks2d = (function () {
   }
 
   async function loadWarehouse() {
-    const { ok, data } = await WMS.api("/api/warehouse");
+    const comId = WMS.commercials ? WMS.commercials.getSelectedId() : "";
+    const qs = comId ? `?commercial_id=${encodeURIComponent(comId)}` : "";
+    const { ok, data } = await WMS.api(`/api/warehouse${qs}`);
     if (!ok) return;
     config = data.config;
     racks = data.racks || [];
@@ -316,6 +320,7 @@ WMS.racks2d = (function () {
     document.getElementById("rack-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const id = document.getElementById("rack-id").value;
+      const comVal = document.getElementById("rack-commercial").value;
       const payload = {
         code: document.getElementById("rack-code").value,
         aisle: document.getElementById("rack-aisle").value,
@@ -326,6 +331,7 @@ WMS.racks2d = (function () {
         height: parseInt(document.getElementById("rack-height").value, 10),
         levels: parseInt(document.getElementById("rack-levels").value, 10),
         slots_per_level: parseInt(document.getElementById("rack-slots").value, 10),
+        commercial_id: comVal ? parseInt(comVal, 10) : null,
         color: document.getElementById("rack-color").value,
       };
       const url = id ? `/api/racks/${id}` : "/api/racks";

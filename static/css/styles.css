@@ -870,3 +870,41 @@ dialog::backdrop {
   margin-top: 0.15rem;
 }
 
+/* Comerciales / Sectorización */
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.select-topbar {
+  width: auto !important;
+  min-width: 210px;
+  padding: 0.42rem 0.65rem !important;
+  font-size: 0.84rem !important;
+  background: var(--surface-2) !important;
+}
+
+.com-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid var(--com-color, #3b82f6);
+  color: var(--text);
+}
+
+.com-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--com-color, #3b82f6);
+}
+
+

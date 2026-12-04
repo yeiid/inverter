@@ -18,8 +18,14 @@
       </div>
     </div>
     <div class="topbar-actions">
-      <button type="button" id="btn-seed-demo" class="btn btn-secondary btn-sm" title="Crea racks 2D y productos de ejemplo">
-        ⚡ Cargar Datos Demo
+      <select id="global-commercial-filter" class="select-topbar" aria-label="Filtrar por Comercial">
+        <option value="">🏢 Todos los Comerciales</option>
+      </select>
+      <button type="button" id="btn-open-commercials" class="btn btn-secondary btn-sm">
+        👥 Comerciales
+      </button>
+      <button type="button" id="btn-seed-demo" class="btn btn-secondary btn-sm" title="Crea comerciales, racks 2D y productos de ejemplo">
+        ⚡ Datos Demo
       </button>
     </div>
   </header>
@@ -122,16 +128,24 @@
             </label>
           </div>
 
+          <!-- Banner de extracción automática de datos del código de barras -->
+          <div id="inv-extract-banner" class="alert alert-success hidden" role="status"></div>
+
           <!-- Formulario de producto -->
           <form id="product-form" class="form-grid">
             <input type="hidden" id="prod-id" />
             <div class="form-field full">
-              <label for="prod-barcode">Código de Barras *</label>
-              <input type="text" id="prod-barcode" required placeholder="Ej. 7701001000011" autocomplete="off" />
+              <label for="prod-barcode">Código de Barras / QR *</label>
+              <div class="toolbar">
+                <input type="text" id="prod-barcode" required placeholder="Escanea EAN/QR o escribe código..." autocomplete="off" style="flex:1;" />
+                <button type="button" id="btn-inv-lookup" class="btn btn-secondary btn-sm" title="Extraer datos automáticamente del código">
+                  ✨ Extraer
+                </button>
+              </div>
             </div>
             <div class="form-field full">
               <label for="prod-name">Nombre del Producto *</label>
-              <input type="text" id="prod-name" required placeholder="Ej. Inversor Solar 3kW" />
+              <input type="text" id="prod-name" required placeholder="Se autocompleta si el código tiene datos" />
             </div>
             <div class="form-field">
               <label for="prod-sku">SKU / Referencia</label>
@@ -140,6 +154,12 @@
             <div class="form-field">
               <label for="prod-category">Categoría</label>
               <input type="text" id="prod-category" placeholder="Ej. Inversores" />
+            </div>
+            <div class="form-field">
+              <label for="prod-commercial">Comercial / Sector</label>
+              <select id="prod-commercial">
+                <option value="">-- General / Sin comercial --</option>
+              </select>
             </div>
             <div class="form-field">
               <label for="prod-stock">Stock Inicial</label>
@@ -152,12 +172,11 @@
               </select>
             </div>
             <div class="form-field">
-              <label for="prod-level">Nivel del Rack</label>
-              <input type="number" id="prod-level" value="1" min="1" max="10" />
-            </div>
-            <div class="form-field">
-              <label for="prod-slot">Posición / Slot</label>
-              <input type="number" id="prod-slot" value="1" min="1" max="20" />
+              <label for="prod-level">Nivel · Posición (1 o 2)</label>
+              <div class="toolbar">
+                <input type="number" id="prod-level" value="1" min="1" max="10" class="input-xs" title="Nivel" />
+                <input type="number" id="prod-slot" value="1" min="1" max="20" class="input-xs" title="Posición (1=A, 2=B)" />
+              </div>
             </div>
             <div class="form-actions full">
               <button type="submit" id="btn-save-product" class="btn btn-primary">
@@ -222,6 +241,12 @@
                 <input type="text" id="dt-route-name" required placeholder="Ej. Ruta Norte - Hoy" />
               </div>
               <div class="form-field">
+                <label for="dt-route-commercial">Comercial / Sector</label>
+                <select id="dt-route-commercial">
+                  <option value="">-- General / Sin comercial --</option>
+                </select>
+              </div>
+              <div class="form-field full">
                 <label for="dt-route-notes">Notas / Vehículo</label>
                 <input type="text" id="dt-route-notes" placeholder="Ej. Camión 2 · 18 ítems" />
               </div>
@@ -240,7 +265,7 @@
             <div class="card-header">
               <div>
                 <h2>2. Captura QR / Código + Cantidad</h2>
-                <p class="helper-text">Valida en vivo contra la base de datos: si el producto no existe, lo crea en el inventario y lo agrega a la ruta en 1 paso.</p>
+                <p class="helper-text">Extrae datos del código automáticamente y valida en vivo contra la base de datos.</p>
               </div>
               <span class="pill pill-info">2 en 1</span>
             </div>
@@ -264,7 +289,7 @@
                   </button>
                 </div>
                 <p id="dt-camera-status" class="helper-text">
-                  Apunta al código QR o de barras del producto físico para validarlo al instante.
+                  Apunta al código QR o de barras del producto físico para extraer sus datos y validarlo al instante.
                 </p>
               </div>
 
@@ -275,7 +300,10 @@
               <form id="dt-scan-form" class="form-grid">
                 <div class="form-field">
                   <label for="dt-barcode">Código QR / Barras *</label>
-                  <input type="text" id="dt-barcode" required placeholder="Escanea o escribe..." autocomplete="off" />
+                  <div class="toolbar">
+                    <input type="text" id="dt-barcode" required placeholder="Escanea o escribe..." autocomplete="off" style="flex:1;" />
+                    <button type="button" id="btn-dt-lookup" class="btn btn-secondary btn-sm" title="Extraer datos del código">✨</button>
+                  </div>
                 </div>
                 <div class="form-field">
                   <label for="dt-quantity">Cantidad en Ruta *</label>
@@ -483,6 +511,10 @@
               <select id="map-route-col"></select>
             </div>
             <div class="form-field">
+              <label for="map-commercial-col">Columna Comercial / Sector</label>
+              <select id="map-commercial-col"></select>
+            </div>
+            <div class="form-field">
               <label for="map-barcode-col">Columna Código de Barras / SKU *</label>
               <select id="map-barcode-col" required></select>
             </div>
@@ -619,7 +651,13 @@
         <label for="rack-slots">Posiciones por nivel (ej. 2)</label>
         <input type="number" id="rack-slots" min="1" max="20" value="2" />
       </div>
-      <div class="form-field full">
+      <div class="form-field">
+        <label for="rack-commercial">Comercial / Sector</label>
+        <select id="rack-commercial">
+          <option value="">-- General / Compartido --</option>
+        </select>
+      </div>
+      <div class="form-field">
         <label for="rack-color">Color en el Mapa 2D</label>
         <input type="color" id="rack-color" value="#3b82f6" />
       </div>
@@ -628,6 +666,42 @@
         <button type="submit" class="btn btn-primary">Guardar Rack</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- ==================== MODAL DE GESTIÓN DE COMERCIALES (SECTORIZACIÓN) ==================== -->
+  <dialog id="commercials-dialog" closedby="any" aria-labelledby="commercials-dialog-title">
+    <h1 id="commercials-dialog-title" class="dialog-title">👥 Gestión de Comerciales y Sectores</h1>
+    <p class="helper-text" style="margin-bottom:0.85rem;">
+      Sectoriza racks 2D, inventario y rutas por cada comercial. Usa el selector de la barra superior para filtrar toda la bodega.
+    </p>
+    <form id="commercial-form" class="form-grid">
+      <div class="form-field">
+        <label for="com-name">Nombre del Comercial *</label>
+        <input type="text" id="com-name" required placeholder="Ej. Carlos Ruiz" autofocus />
+      </div>
+      <div class="form-field">
+        <label for="com-code">Código</label>
+        <input type="text" id="com-code" placeholder="Ej. COM-N" />
+      </div>
+      <div class="form-field">
+        <label for="com-sector">Sector / Zona</label>
+        <input type="text" id="com-sector" placeholder="Ej. Zona Norte" />
+      </div>
+      <div class="form-field">
+        <label for="com-color">Color Distintivo</label>
+        <input type="color" id="com-color" value="#3b82f6" />
+      </div>
+      <div class="form-actions full">
+        <button type="submit" class="btn btn-primary btn-sm">+ Agregar Comercial</button>
+      </div>
+    </form>
+
+    <hr class="divider" />
+    <ul id="commercials-list" class="product-list"></ul>
+
+    <div class="dialog-actions">
+      <button type="button" id="btn-close-commercials-dialog" class="btn btn-secondary btn-sm">Cerrar</button>
+    </div>
   </dialog>
 
   <!-- ==================== MODAL RÁPIDO PARA ACOMODAR PRODUCTO EN RACK (2 POSICIONES) ==================== -->
@@ -662,6 +736,7 @@
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <script src="{{ url_for('static', filename='js/api.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/commercials.js') }}"></script>
   <script src="{{ url_for('static', filename='js/scanner.js') }}"></script>
   <script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
   <script src="{{ url_for('static', filename='js/racks2d.js') }}"></script>

@@ -42,9 +42,13 @@ SELECT
     r.name AS rack_name,
     r.aisle AS rack_aisle,
     r.x AS rack_x,
-    r.y AS rack_y
+    r.y AS rack_y,
+    c.code AS commercial_code,
+    c.name AS commercial_name,
+    c.color AS commercial_color
 FROM products p
 LEFT JOIN racks r ON p.rack_id = r.id
+LEFT JOIN commercials c ON p.commercial_id = c.id
 """
 
 
@@ -82,6 +86,7 @@ def list_products(
     search: str = "",
     rack_id: Optional[int] = None,
     only_unassigned: bool = False,
+    commercial_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     clauses = []
     params: List[Any] = []
@@ -97,6 +102,10 @@ def list_products(
         params.append(rack_id)
     elif only_unassigned:
         clauses.append("p.rack_id IS NULL")
+
+    if commercial_id is not None:
+        clauses.append("p.commercial_id = ?")
+        params.append(commercial_id)
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     with db_session() as conn:
@@ -143,15 +152,24 @@ def create_product(data: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         rack_id = None
     rack_level = int(data.get("rack_level", 1) or 1)
     rack_slot = int(data.get("rack_slot", 1) or 1)
+    commercial_id = data.get("commercial_id") or None
+    if commercial_id == "":
+        commercial_id = None
     extra = data.get("extra") if isinstance(data.get("extra"), dict) else {}
 
     with db_session() as conn:
+        # Si no se indicó comercial pero el rack pertenece a un comercial, heredarlo
+        if commercial_id is None and rack_id is not None:
+            r_row = conn.execute("SELECT commercial_id FROM racks WHERE id = ?", (rack_id,)).fetchone()
+            if r_row and r_row["commercial_id"]:
+                commercial_id = r_row["commercial_id"]
+
         cur = conn.execute(
             """
             INSERT INTO products (
                 barcode, sku, name, name_normalized, category,
-                stock, rack_id, rack_level, rack_slot, extra_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                stock, rack_id, rack_level, rack_slot, commercial_id, extra_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 barcode,
@@ -163,6 +181,7 @@ def create_product(data: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
                 rack_id,
                 rack_level,
                 rack_slot,
+                commercial_id,
                 json.dumps(extra, ensure_ascii=False),
             ),
         )
@@ -201,6 +220,10 @@ def update_product(product_id: int, data: Dict[str, Any]) -> Tuple[Dict[str, Any
         rack_level = int(data.get("rack_level", current["rack_level"]) or 1)
         rack_slot = int(data.get("rack_slot", current["rack_slot"]) or 1)
 
+        commercial_id = current["commercial_id"]
+        if "commercial_id" in data:
+            commercial_id = data["commercial_id"] if data["commercial_id"] not in ("", None) else None
+
         extra_json = current["extra_json"]
         if "extra" in data and isinstance(data["extra"], dict):
             extra_json = json.dumps(data["extra"], ensure_ascii=False)
@@ -209,7 +232,7 @@ def update_product(product_id: int, data: Dict[str, Any]) -> Tuple[Dict[str, Any
             """
             UPDATE products
             SET barcode = ?, sku = ?, name = ?, name_normalized = ?, category = ?,
-                stock = ?, rack_id = ?, rack_level = ?, rack_slot = ?,
+                stock = ?, rack_id = ?, rack_level = ?, rack_slot = ?, commercial_id = ?,
                 extra_json = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             """,
@@ -223,6 +246,7 @@ def update_product(product_id: int, data: Dict[str, Any]) -> Tuple[Dict[str, Any
                 rack_id,
                 rack_level,
                 rack_slot,
+                commercial_id,
                 extra_json,
                 product_id,
             ),

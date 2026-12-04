@@ -37,15 +37,21 @@ WMS.digitalTwin = (function () {
     document.getElementById("btn-dt-submit-item").textContent = "+ Agregar Producto a la Ruta";
   }
 
-  async function validateBarcodeInDb(rawCode) {
+  async function validateBarcodeInDb(rawCode, allowExternal = true) {
     const code = (rawCode || "").trim();
     if (!code) {
       resetScanValidation();
       return;
     }
 
-    const { ok, data } = await WMS.api(`/api/products/check?barcode=${encodeURIComponent(code)}`);
+    const { ok, data } = await WMS.api(
+      `/api/barcode/lookup?code=${encodeURIComponent(code)}&external=${allowExternal ? "1" : "0"}`
+    );
     if (!ok) return;
+
+    if (data.barcode) {
+      document.getElementById("dt-barcode").value = data.barcode;
+    }
 
     const foundEl = document.getElementById("dt-db-found");
     const missingEl = document.getElementById("dt-db-missing");
@@ -53,8 +59,8 @@ WMS.digitalTwin = (function () {
     const newNameInput = document.getElementById("dt-new-name");
     const submitBtn = document.getElementById("btn-dt-submit-item");
 
-    if (data.exists && data.existing_product) {
-      const p = data.existing_product;
+    if (data.found_local && data.local_product) {
+      const p = data.local_product;
       foundInDb = true;
       const posLabel = p.rack_slot === 1 ? "Pos 1 (Lado A)" : p.rack_slot === 2 ? "Pos 2 (Lado B)" : `Pos ${p.rack_slot}`;
       const locText = p.rack_code
@@ -72,10 +78,20 @@ WMS.digitalTwin = (function () {
       submitBtn.textContent = "+ Agregar a la Ruta";
     } else {
       foundInDb = false;
-      missingEl.innerHTML = `
-        <div class="alert-title">🆕 Código nuevo: no está en la Base de Datos</div>
-        Completa el nombre abajo para <strong>registrarlo en el inventario y agregarlo a esta ruta</strong> en un solo paso.
-      `;
+      const ext = data.found_external ? data.extracted : null;
+      if (ext) {
+        if (ext.name) document.getElementById("dt-new-name").value = ext.name;
+        if (ext.category) document.getElementById("dt-new-category").value = ext.category;
+        missingEl.innerHTML = `
+          <div class="alert-title">✨ Datos extraídos (${WMS.escapeHtml(data.source)}) · Producto nuevo en BD</div>
+          Ya autocompletamos los datos: solo confirma la cantidad y guarda para <strong>crearlo en BD y agregarlo a esta ruta</strong>.
+        `;
+      } else {
+        missingEl.innerHTML = `
+          <div class="alert-title">🆕 Código nuevo: no está en la Base de Datos</div>
+          Completa el nombre abajo para <strong>registrarlo en el inventario y agregarlo a esta ruta</strong> en un solo paso.
+        `;
+      }
       missingEl.classList.remove("hidden");
       foundEl.classList.add("hidden");
       newFieldsEl.classList.remove("hidden");
@@ -87,8 +103,8 @@ WMS.digitalTwin = (function () {
   function onQrDetected(code) {
     const input = document.getElementById("dt-barcode");
     input.value = code.trim();
-    validateBarcodeInDb(code).then(() => {
-      if (foundInDb === false) {
+    validateBarcodeInDb(code, true).then(() => {
+      if (foundInDb === false && !document.getElementById("dt-new-name").value.trim()) {
         document.getElementById("dt-new-name").focus();
       } else {
         const qtyInput = document.getElementById("dt-quantity");
@@ -99,13 +115,15 @@ WMS.digitalTwin = (function () {
   }
 
   async function loadRoutes() {
-    const { ok, data } = await WMS.api("/api/routes");
+    const comId = WMS.commercials ? WMS.commercials.getSelectedId() : "";
+    const qs = comId ? `?commercial_id=${encodeURIComponent(comId)}` : "";
+    const { ok, data } = await WMS.api(`/api/routes${qs}`);
     if (!ok) return;
     const routes = data.routes || [];
     const listEl = document.getElementById("dt-routes-list");
 
     if (!routes.length) {
-      listEl.innerHTML = '<p class="empty-state">Aún no hay rutas creadas. Crea una arriba o importa un Excel.</p>';
+      listEl.innerHTML = '<p class="empty-state">Aún no hay rutas creadas para este sector. Crea una arriba o importa un Excel.</p>';
       renderEmptyWorkspace();
       return;
     }
@@ -114,10 +132,13 @@ WMS.digitalTwin = (function () {
       .map((r) => {
         const isActive = r.id === activeRouteId ? "active" : "";
         const noteText = r.notes ? ` · ${WMS.escapeHtml(r.notes)}` : "";
+        const comBadge = WMS.commercials
+          ? WMS.commercials.badgeHtml(r.commercial_name, r.commercial_color)
+          : "";
         return `
           <div class="route-item ${isActive}" data-dt-route-id="${r.id}">
             <div>
-              <strong>${WMS.escapeHtml(r.route_name)}</strong><br/>
+              <strong>${WMS.escapeHtml(r.route_name)}</strong> ${comBadge}<br/>
               <small class="helper-text">${r.total_items || 0} productos${noteText}</small>
             </div>
             <button type="button" class="btn btn-danger btn-sm" data-dt-delete-route="${r.id}" title="Eliminar ruta">🗑️</button>
@@ -128,7 +149,7 @@ WMS.digitalTwin = (function () {
 
     if (activeRouteId && routes.some((r) => r.id === activeRouteId)) {
       await openRoute(activeRouteId, false);
-    } else if (!activeRouteId && routes.length > 0) {
+    } else if (routes.length > 0) {
       await openRoute(routes[0].id, false);
     }
   }
@@ -254,11 +275,13 @@ WMS.digitalTwin = (function () {
       e.preventDefault();
       const route_name = document.getElementById("dt-route-name").value.trim();
       const notes = document.getElementById("dt-route-notes").value.trim();
+      const comVal = document.getElementById("dt-route-commercial").value;
+      const commercial_id = comVal ? parseInt(comVal, 10) : null;
       if (!route_name) return;
 
       const { ok, data } = await WMS.api("/api/routes", {
         method: "POST",
-        body: { route_name, notes },
+        body: { route_name, notes, commercial_id },
       });
       if (ok) {
         document.getElementById("dt-new-route-form").reset();
@@ -303,11 +326,14 @@ WMS.digitalTwin = (function () {
     document.getElementById("btn-dt-stop-camera").addEventListener("click", () => {
       WMS.scanner.stop();
     });
+    document.getElementById("btn-dt-lookup").addEventListener("click", () => {
+      validateBarcodeInDb(document.getElementById("dt-barcode").value, true);
+    });
     document.getElementById("btn-dt-sim-scan").addEventListener("click", () => {
       const codes = [
         "7701001000011",
         "7701001000042",
-        `QR-INV-${Math.floor(1000 + Math.random() * 9000)}`,
+        `QR-INV-${Math.floor(1000 + Math.random() * 9000)}|Controlador MPPT 60A|Reguladores`,
       ];
       const pick = codes[Math.floor(Math.random() * codes.length)];
       WMS.beep(960, 85);
@@ -317,7 +343,7 @@ WMS.digitalTwin = (function () {
     // Validación en vivo al escribir código
     document.getElementById("dt-barcode").addEventListener("input", (e) => {
       clearTimeout(checkTimer);
-      checkTimer = setTimeout(() => validateBarcodeInDb(e.target.value), 250);
+      checkTimer = setTimeout(() => validateBarcodeInDb(e.target.value, false), 250);
     });
 
     // Envío 2-en-1: valida/crea en BD y agrega a la ruta

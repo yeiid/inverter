@@ -23,6 +23,7 @@ WMS.inventory = (function () {
     duplicateProduct = null;
     document.getElementById("duplicate-alert").classList.add("hidden");
     document.getElementById("similar-alert").classList.add("hidden");
+    document.getElementById("inv-extract-banner").classList.add("hidden");
     document.getElementById("confirm-similar-name").checked = false;
   }
 
@@ -36,6 +37,7 @@ WMS.inventory = (function () {
       Stock actual: <strong>${prod.stock}</strong> · Ubicación: <strong>${WMS.escapeHtml(loc)}</strong>
     `;
     document.getElementById("duplicate-alert").classList.remove("hidden");
+    document.getElementById("inv-extract-banner").classList.add("hidden");
     WMS.beep(360, 160);
   }
 
@@ -45,30 +47,63 @@ WMS.inventory = (function () {
     document.getElementById("similar-alert").classList.remove("hidden");
   }
 
-  async function checkBarcodeLive(rawBarcode) {
+  async function lookupAndAutofill(rawCode, allowExternal = true) {
     const editingId = document.getElementById("prod-id").value;
-    if (editingId) return; // En modo edición no bloqueamos el mismo registro
-    const code = (rawBarcode || "").trim();
+    if (editingId) return;
+    const code = (rawCode || "").trim();
     if (!code) {
       hideAlerts();
       return;
     }
-    const { ok, data } = await WMS.api(`/api/products/check?barcode=${encodeURIComponent(code)}`);
-    if (!ok) return;
-    if (data.exists && data.existing_product) {
-      showDuplicateAlert(data.existing_product);
+
+    const banner = document.getElementById("inv-extract-banner");
+    if (allowExternal) {
+      banner.innerHTML = "🔎 Extrayendo datos del código de barras / QR...";
+      banner.classList.remove("hidden");
+    }
+
+    const { ok, data } = await WMS.api(
+      `/api/barcode/lookup?code=${encodeURIComponent(code)}&external=${allowExternal ? "1" : "0"}`
+    );
+    if (!ok) {
+      banner.classList.add("hidden");
+      return;
+    }
+
+    if (data.barcode) {
+      document.getElementById("prod-barcode").value = data.barcode;
+    }
+
+    if (data.found_local && data.local_product) {
+      showDuplicateAlert(data.local_product);
+      return;
+    }
+
+    duplicateProduct = null;
+    document.getElementById("duplicate-alert").classList.add("hidden");
+
+    if (data.found_external && data.extracted) {
+      const ext = data.extracted;
+      if (ext.name) document.getElementById("prod-name").value = ext.name;
+      if (ext.sku) document.getElementById("prod-sku").value = ext.sku;
+      if (ext.category) document.getElementById("prod-category").value = ext.category;
+      banner.innerHTML = `
+        <div class="alert-title">✨ Datos extraídos automáticamente (${WMS.escapeHtml(data.source)})</div>
+        ${ext.name ? `<strong>${WMS.escapeHtml(ext.name)}</strong>` : "Metadatos extraídos."}
+        ${ext.category ? ` · ${WMS.escapeHtml(ext.category)}` : ""}
+      `;
+      banner.classList.remove("hidden");
+      WMS.toast(`Datos extraídos de ${data.source}`, "success");
     } else {
-      duplicateProduct = null;
-      document.getElementById("duplicate-alert").classList.add("hidden");
+      banner.classList.add("hidden");
     }
   }
 
   function onBarcodeScanned(code) {
-    const input = document.getElementById("prod-barcode");
-    input.value = code.trim();
+    document.getElementById("prod-barcode").value = code.trim();
     document.getElementById("prod-id").value = "";
     document.getElementById("btn-save-product").textContent = "💾 Guardar Producto";
-    checkBarcodeLive(code);
+    lookupAndAutofill(code, true);
     document.getElementById("prod-name").focus();
   }
 
@@ -78,6 +113,9 @@ WMS.inventory = (function () {
     document.getElementById("prod-stock").value = "1";
     document.getElementById("prod-level").value = "1";
     document.getElementById("prod-slot").value = "1";
+    if (WMS.commercials && WMS.commercials.getSelectedId()) {
+      document.getElementById("prod-commercial").value = WMS.commercials.getSelectedId();
+    }
     document.getElementById("btn-save-product").textContent = "💾 Guardar Producto";
     hideAlerts();
   }
@@ -89,6 +127,7 @@ WMS.inventory = (function () {
     document.getElementById("prod-name").value = prod.name;
     document.getElementById("prod-sku").value = prod.sku || "";
     document.getElementById("prod-category").value = prod.category || "";
+    document.getElementById("prod-commercial").value = prod.commercial_id || "";
     document.getElementById("prod-stock").value = prod.stock;
     document.getElementById("prod-rack").value = prod.rack_id || "";
     document.getElementById("prod-level").value = prod.rack_level || 1;
@@ -100,9 +139,11 @@ WMS.inventory = (function () {
   async function loadProducts() {
     const search = document.getElementById("inv-search").value.trim();
     const unassigned = document.getElementById("inv-only-unassigned").checked;
+    const comId = WMS.commercials ? WMS.commercials.getSelectedId() : "";
     const params = new URLSearchParams();
     if (search) params.set("search", search);
     if (unassigned) params.set("unassigned", "1");
+    if (comId) params.set("commercial_id", comId);
 
     const { ok, data } = await WMS.api(`/api/products?${params.toString()}`);
     if (!ok) return;
@@ -123,11 +164,14 @@ WMS.inventory = (function () {
         const locHtml = p.rack_code
           ? `<span class="pill pill-info">${WMS.escapeHtml(p.rack_code)}</span> <small>N${p.rack_level}·P${p.rack_slot}</small>`
           : '<span class="pill pill-warning">Sin rack</span>';
+        const comBadge = WMS.commercials
+          ? WMS.commercials.badgeHtml(p.commercial_name, p.commercial_color)
+          : "";
         return `
           <tr>
             <td><span class="code-chip">${WMS.escapeHtml(p.barcode)}</span></td>
             <td>
-              <strong>${WMS.escapeHtml(p.name)}</strong>
+              <strong>${WMS.escapeHtml(p.name)}</strong> ${comBadge}
               ${p.sku || p.category ? `<div class="helper-text">${WMS.escapeHtml(p.sku)} ${p.category ? "· " + WMS.escapeHtml(p.category) : ""}</div>` : ""}
             </td>
             <td><strong>${p.stock}</strong></td>
@@ -152,21 +196,32 @@ WMS.inventory = (function () {
       WMS.scanner.stop();
     });
 
+    document.getElementById("btn-inv-lookup").addEventListener("click", () => {
+      const val = document.getElementById("prod-barcode").value;
+      lookupAndAutofill(val, true);
+    });
+
     document.getElementById("btn-simulate-scan").addEventListener("click", () => {
       const sampleCodes = [
         "7701001000011",
         "7701001000042",
-        `770999${Math.floor(100000 + Math.random() * 899999)}`,
+        '{"barcode":"QR-SOL-900","name":"Microinversor 1200W WiFi","category":"Inversores","sku":"MIV-1200"}',
       ];
       const pick = sampleCodes[Math.floor(Math.random() * sampleCodes.length)];
       WMS.beep(940, 80);
       onBarcodeScanned(pick);
-      WMS.toast(`Código simulado: ${pick}`, "info");
     });
 
     document.getElementById("prod-barcode").addEventListener("input", (e) => {
       clearTimeout(checkTimer);
-      checkTimer = setTimeout(() => checkBarcodeLive(e.target.value), 260);
+      checkTimer = setTimeout(() => lookupAndAutofill(e.target.value, false), 260);
+    });
+
+    document.getElementById("prod-barcode").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        lookupAndAutofill(e.target.value, true);
+      }
     });
 
     document.getElementById("btn-dup-add-stock").addEventListener("click", async () => {
@@ -194,11 +249,13 @@ WMS.inventory = (function () {
     document.getElementById("product-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const id = document.getElementById("prod-id").value;
+      const comVal = document.getElementById("prod-commercial").value;
       const payload = {
         barcode: document.getElementById("prod-barcode").value,
         name: document.getElementById("prod-name").value,
         sku: document.getElementById("prod-sku").value,
         category: document.getElementById("prod-category").value,
+        commercial_id: comVal ? parseInt(comVal, 10) : null,
         stock: parseInt(document.getElementById("prod-stock").value, 10) || 0,
         rack_id: document.getElementById("prod-rack").value ? parseInt(document.getElementById("prod-rack").value, 10) : null,
         rack_level: parseInt(document.getElementById("prod-level").value, 10) || 1,

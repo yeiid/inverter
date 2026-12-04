@@ -1,7 +1,9 @@
 window.WMS = window.WMS || {};
 
 WMS.loadDashboard = async function () {
-  const { ok, data } = await WMS.api("/api/dashboard");
+  const comId = WMS.commercials ? WMS.commercials.getSelectedId() : "";
+  const qs = comId ? `?commercial_id=${encodeURIComponent(comId)}` : "";
+  const { ok, data } = await WMS.api(`/api/dashboard${qs}`);
   if (!ok) return;
   document.getElementById("kpi-products").textContent = data.total_products;
   document.getElementById("kpi-stock").textContent = data.total_stock;
@@ -11,6 +13,7 @@ WMS.loadDashboard = async function () {
 };
 
 WMS.refreshAll = async function () {
+  await WMS.commercials.loadCommercials();
   await Promise.all([
     WMS.loadDashboard(),
     WMS.racks2d.loadWarehouse(),
@@ -43,7 +46,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const { ok, data } = await WMS.api("/api/warehouse/seed-demo", { method: "POST" });
     if (ok && data.seeded) {
       WMS.toast(
-        `Demo cargada: ${data.racks_created} racks 2D y ${data.products_created} productos.`,
+        `Demo cargada: ${data.commercials_created || 3} comerciales, ${data.racks_created} racks 2D y ${data.products_created} productos.`,
         "success"
       );
       await WMS.refreshAll();
@@ -52,6 +55,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  WMS.commercials.bindEvents();
   WMS.inventory.bindEvents();
   WMS.racks2d.bindEvents();
   WMS.routesExcel.bindEvents();

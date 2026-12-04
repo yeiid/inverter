@@ -58,6 +58,7 @@ WMS.routesExcel = (function () {
     document.getElementById("excel-row-count").textContent = data.total_rows;
     const m = data.suggested_mapping || {};
     populateSelect(document.getElementById("map-route-col"), data.headers, m.route_col, true);
+    populateSelect(document.getElementById("map-commercial-col"), data.headers, m.commercial_col, true);
     populateSelect(document.getElementById("map-barcode-col"), data.headers, m.barcode_col, false);
     populateSelect(document.getElementById("map-name-col"), data.headers, m.name_col, true);
     populateSelect(document.getElementById("map-qty-col"), data.headers, m.qty_col, true);
@@ -74,6 +75,7 @@ WMS.routesExcel = (function () {
     }
     const mapping = {
       route_col: document.getElementById("map-route-col").value,
+      commercial_col: document.getElementById("map-commercial-col").value,
       barcode_col: document.getElementById("map-barcode-col").value,
       name_col: document.getElementById("map-name-col").value,
       qty_col: document.getElementById("map-qty-col").value,
@@ -82,6 +84,8 @@ WMS.routesExcel = (function () {
     const formData = new FormData();
     formData.append("file", inspectedFile);
     formData.append("mapping", JSON.stringify(mapping));
+    const comId = WMS.commercials ? WMS.commercials.getSelectedId() : "";
+    if (comId) formData.append("commercial_id", comId);
 
     const { ok, data } = await WMS.api("/api/excel/import", {
       method: "POST",
@@ -106,13 +110,15 @@ WMS.routesExcel = (function () {
   }
 
   async function loadRoutes() {
-    const { ok, data } = await WMS.api("/api/routes");
+    const comId = WMS.commercials ? WMS.commercials.getSelectedId() : "";
+    const qs = comId ? `?commercial_id=${encodeURIComponent(comId)}` : "";
+    const { ok, data } = await WMS.api(`/api/routes${qs}`);
     if (!ok) return;
     const routes = data.routes || [];
     const listEl = document.getElementById("routes-list");
 
     if (!routes.length) {
-      listEl.innerHTML = '<p class="empty-state">Aún no has importado ningún Excel de rutas.</p>';
+      listEl.innerHTML = '<p class="empty-state">No hay rutas registradas para este sector.</p>';
       return;
     }
 
@@ -125,10 +131,13 @@ WMS.routesExcel = (function () {
             : r.status === "in_progress"
             ? '<span class="pill pill-info">En picking</span>'
             : '<span class="pill pill-warning">Pendiente</span>';
+        const comBadge = WMS.commercials
+          ? WMS.commercials.badgeHtml(r.commercial_name, r.commercial_color)
+          : "";
         return `
           <div class="route-item ${isActive}" data-route-id="${r.id}">
             <div>
-              <strong>${WMS.escapeHtml(r.route_name)}</strong> ${statusPill}<br/>
+              <strong>${WMS.escapeHtml(r.route_name)}</strong> ${comBadge} ${statusPill}<br/>
               <small class="helper-text">
                 ${r.picked_items || 0}/${r.total_items || 0} ítems ·
                 Ahorro: <strong>${r.saved_percent}%</strong> (${r.original_distance} → ${r.optimized_distance} pasos)
