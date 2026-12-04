@@ -169,14 +169,14 @@ WMS.inventory = (function () {
           : "";
         return `
           <tr>
-            <td><span class="code-chip">${WMS.escapeHtml(p.barcode)}</span></td>
-            <td>
+            <td data-label="Código"><span class="code-chip">${WMS.escapeHtml(p.barcode)}</span></td>
+            <td data-label="Producto">
               <strong>${WMS.escapeHtml(p.name)}</strong> ${comBadge}
               ${p.sku || p.category ? `<div class="helper-text">${WMS.escapeHtml(p.sku)} ${p.category ? "· " + WMS.escapeHtml(p.category) : ""}</div>` : ""}
             </td>
-            <td><strong>${p.stock}</strong></td>
-            <td>${locHtml}</td>
-            <td>
+            <td data-label="Stock"><strong>${p.stock}</strong></td>
+            <td data-label="Ubicación">${locHtml}</td>
+            <td data-label="Acciones">
               <div class="toolbar">
                 <button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-id="${p.id}">✏️</button>
                 <button type="button" class="btn btn-danger btn-sm" data-action="delete" data-id="${p.id}">🗑️</button>
@@ -190,15 +190,26 @@ WMS.inventory = (function () {
 
   function bindEvents() {
     document.getElementById("btn-start-camera").addEventListener("click", () => {
-      WMS.scanner.start(onBarcodeScanned);
+      WMS.scanner.start(onBarcodeScanned, {
+        readerId: "camera-reader",
+        statusId: "camera-status",
+        startBtnId: "btn-start-camera",
+        stopBtnId: "btn-stop-camera",
+        torchBtnId: "btn-inv-torch",
+      });
     });
     document.getElementById("btn-stop-camera").addEventListener("click", () => {
       WMS.scanner.stop();
     });
-
-    document.getElementById("btn-inv-lookup").addEventListener("click", () => {
-      const val = document.getElementById("prod-barcode").value;
-      lookupAndAutofill(val, true);
+    document.getElementById("btn-inv-torch").addEventListener("click", () => {
+      WMS.scanner.toggleTorch();
+    });
+    document.getElementById("inv-photo-input").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        WMS.scanner.scanPhotoFile(file, onBarcodeScanned, "camera-reader");
+        e.target.value = "";
+      }
     });
 
     document.getElementById("btn-simulate-scan").addEventListener("click", () => {
@@ -212,14 +223,25 @@ WMS.inventory = (function () {
       onBarcodeScanned(pick);
     });
 
+    // Extracción automática al escribir, pegar, salir del campo o usar pistola USB
     document.getElementById("prod-barcode").addEventListener("input", (e) => {
       clearTimeout(checkTimer);
-      checkTimer = setTimeout(() => lookupAndAutofill(e.target.value, false), 260);
+      const val = e.target.value.trim();
+      const shouldQueryExt = val.length >= 6 || val.includes("{") || val.includes("|") || val.includes("(01)");
+      checkTimer = setTimeout(() => lookupAndAutofill(val, shouldQueryExt), 450);
+    });
+
+    document.getElementById("prod-barcode").addEventListener("blur", (e) => {
+      const val = e.target.value.trim();
+      if (val && !document.getElementById("prod-name").value.trim()) {
+        lookupAndAutofill(val, true);
+      }
     });
 
     document.getElementById("prod-barcode").addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
+        clearTimeout(checkTimer);
         lookupAndAutofill(e.target.value, true);
       }
     });

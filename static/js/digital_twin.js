@@ -218,14 +218,14 @@ WMS.digitalTwin = (function () {
             : '<span class="pill pill-warning">Pendiente</span>';
           return `
             <tr class="${hasRack ? "" : "unlocated-row"}">
-              <td><strong>#${it.optimized_order}</strong></td>
-              <td>
+              <td data-label="Paso"><strong>#${it.optimized_order}</strong></td>
+              <td data-label="Producto">
                 <strong>${WMS.escapeHtml(it.catalog_name || it.product_name || "Sin nombre")}</strong><br/>
                 <span class="code-chip">${WMS.escapeHtml(it.barcode)}</span>
               </td>
-              <td><strong>${it.quantity}</strong></td>
-              <td>${locHtml}</td>
-              <td>
+              <td data-label="Cantidad"><strong>${it.quantity}</strong></td>
+              <td data-label="Rack">${locHtml}</td>
+              <td data-label="Acciones">
                 <div class="toolbar">
                   ${
                     it.product_id
@@ -321,13 +321,21 @@ WMS.digitalTwin = (function () {
         statusId: "dt-camera-status",
         startBtnId: "btn-dt-start-camera",
         stopBtnId: "btn-dt-stop-camera",
+        torchBtnId: "btn-dt-torch",
       });
     });
     document.getElementById("btn-dt-stop-camera").addEventListener("click", () => {
       WMS.scanner.stop();
     });
-    document.getElementById("btn-dt-lookup").addEventListener("click", () => {
-      validateBarcodeInDb(document.getElementById("dt-barcode").value, true);
+    document.getElementById("btn-dt-torch").addEventListener("click", () => {
+      WMS.scanner.toggleTorch();
+    });
+    document.getElementById("dt-photo-input").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        WMS.scanner.scanPhotoFile(file, onQrDetected, "dt-camera-reader");
+        e.target.value = "";
+      }
     });
     document.getElementById("btn-dt-sim-scan").addEventListener("click", () => {
       const codes = [
@@ -340,10 +348,19 @@ WMS.digitalTwin = (function () {
       onQrDetected(pick);
     });
 
-    // Validación en vivo al escribir código
+    // Validación y extracción automática en vivo al escribir o pegar código
     document.getElementById("dt-barcode").addEventListener("input", (e) => {
       clearTimeout(checkTimer);
-      checkTimer = setTimeout(() => validateBarcodeInDb(e.target.value, false), 250);
+      const val = e.target.value.trim();
+      const shouldQueryExt = val.length >= 6 || val.includes("{") || val.includes("|") || val.includes("(01)");
+      checkTimer = setTimeout(() => validateBarcodeInDb(val, shouldQueryExt), 450);
+    });
+
+    document.getElementById("dt-barcode").addEventListener("blur", (e) => {
+      const val = e.target.value.trim();
+      if (val && foundInDb === null) {
+        validateBarcodeInDb(val, true);
+      }
     });
 
     // Envío 2-en-1: valida/crea en BD y agrega a la ruta

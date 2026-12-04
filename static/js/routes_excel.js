@@ -183,14 +183,14 @@ WMS.routesExcel = (function () {
             : '<span class="pill pill-danger">Sin rack</span>';
           return `
             <tr class="${rowClass}">
-              <td><strong>#${it.optimized_order}</strong></td>
-              <td>${locHtml}</td>
-              <td>
+              <td data-label="Paso"><strong>#${it.optimized_order}</strong></td>
+              <td data-label="Ubicación">${locHtml}</td>
+              <td data-label="Producto">
                 <strong>${WMS.escapeHtml(it.catalog_name || it.product_name || "Sin nombre")}</strong><br/>
                 <span class="code-chip">${WMS.escapeHtml(it.barcode || "-")}</span>
               </td>
-              <td><strong>${it.quantity}</strong></td>
-              <td>
+              <td data-label="Cantidad"><strong>${it.quantity}</strong></td>
+              <td data-label="Estado">
                 <button type="button" class="btn btn-sm ${isPicked ? "btn-success" : "btn-secondary"}"
                         data-toggle-pick="${it.id}" data-next-status="${isPicked ? "pending" : "picked"}">
                   ${isPicked ? "✓ Listo" : "Marcar"}

@@ -89,14 +89,21 @@
                 📷 Activar Cámara
               </button>
               <button type="button" id="btn-stop-camera" class="btn btn-danger hidden">
-                ⏹ Detener Cámara
+                ⏹ Detener
               </button>
+              <button type="button" id="btn-inv-torch" class="btn btn-secondary btn-sm hidden" title="Encender/apagar linterna">
+                🔦 Flash
+              </button>
+              <label class="btn btn-secondary btn-sm file-btn" title="Tomar foto con cámara nativa para códigos difíciles">
+                📸 Foto
+                <input type="file" id="inv-photo-input" accept="image/*" capture="environment" class="sr-only" />
+              </label>
               <button type="button" id="btn-simulate-scan" class="btn btn-ghost btn-sm">
-                🎲 Simular Código
+                🎲 Simular
               </button>
             </div>
             <p id="camera-status" class="helper-text">
-              Escanea con la cámara del celular/PC, usa una pistola USB o escribe el código manualmente.
+              Escanea con cámara (EAN-13, Code-128, UPC, QR), toma una foto o usa pistola USB. Los datos se extraen automáticamente.
             </p>
           </div>
 
@@ -135,13 +142,8 @@
           <form id="product-form" class="form-grid">
             <input type="hidden" id="prod-id" />
             <div class="form-field full">
-              <label for="prod-barcode">Código de Barras / QR *</label>
-              <div class="toolbar">
-                <input type="text" id="prod-barcode" required placeholder="Escanea EAN/QR o escribe código..." autocomplete="off" style="flex:1;" />
-                <button type="button" id="btn-inv-lookup" class="btn btn-secondary btn-sm" title="Extraer datos automáticamente del código">
-                  ✨ Extraer
-                </button>
-              </div>
+              <label for="prod-barcode">Código de Barras / QR * <small class="helper-inline">(extracción automática)</small></label>
+              <input type="text" id="prod-barcode" required placeholder="Escanea o escribe el código..." autocomplete="off" />
             </div>
             <div class="form-field full">
               <label for="prod-name">Nombre del Producto *</label>
@@ -282,14 +284,21 @@
                     📷 Capturar QR / Código
                   </button>
                   <button type="button" id="btn-dt-stop-camera" class="btn btn-danger btn-sm hidden">
-                    ⏹ Detener Cámara
+                    ⏹ Detener
                   </button>
+                  <button type="button" id="btn-dt-torch" class="btn btn-secondary btn-sm hidden" title="Encender/apagar linterna">
+                    🔦 Flash
+                  </button>
+                  <label class="btn btn-secondary btn-sm file-btn" title="Tomar foto con cámara nativa para códigos difíciles">
+                    📸 Foto
+                    <input type="file" id="dt-photo-input" accept="image/*" capture="environment" class="sr-only" />
+                  </label>
                   <button type="button" id="btn-dt-sim-scan" class="btn btn-ghost btn-sm">
-                    🎲 Simular QR
+                    🎲 Simular
                   </button>
                 </div>
                 <p id="dt-camera-status" class="helper-text">
-                  Apunta al código QR o de barras del producto físico para extraer sus datos y validarlo al instante.
+                  Escanea con cámara (EAN-13, Code-128, UPC, QR) o toma una foto. La extracción y validación son automáticas.
                 </p>
               </div>
 
@@ -300,10 +309,7 @@
               <form id="dt-scan-form" class="form-grid">
                 <div class="form-field">
                   <label for="dt-barcode">Código QR / Barras *</label>
-                  <div class="toolbar">
-                    <input type="text" id="dt-barcode" required placeholder="Escanea o escribe..." autocomplete="off" style="flex:1;" />
-                    <button type="button" id="btn-dt-lookup" class="btn btn-secondary btn-sm" title="Extraer datos del código">✨</button>
-                  </div>
+                  <input type="text" id="dt-barcode" required placeholder="Escanea o escribe..." autocomplete="off" />
                 </div>
                 <div class="form-field">
                   <label for="dt-quantity">Cantidad en Ruta *</label>
