@@ -405,30 +405,118 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 3: MAPA DE RACKS 2D ==================== -->
+    <!-- ==================== TAB 3: BODEGA 2D (ESTILO INVENTARIO ADN) ==================== -->
     <section id="tab-racks" class="tab-panel">
-      <div class="racks-layout">
+      <!-- Cabecera compacta + conmutador de vista -->
+      <article class="card adn-bodega-bar">
+        <div class="card-header" style="margin-bottom:0;">
+          <div>
+            <h2>Bodega 2D · Matriz de Racks y Plano</h2>
+            <p class="helper-text">
+              Elige un rack para gestionar sus módulos, niveles y estibas (<strong>E1</strong> y <strong>E2</strong>) o cambia al plano de planta para mover coordenadas.
+            </p>
+          </div>
+          <div class="toolbar">
+            <div class="segmented-ctrl" role="group" aria-label="Vista de Bodega 2D">
+              <button type="button" id="btn-view-matrix" class="seg-btn active">📐 Matriz 2D por Rack</button>
+              <button type="button" id="btn-view-floorplan" class="seg-btn">🗺️ Plano de Planta</button>
+            </div>
+            <button type="button" id="btn-open-new-rack" class="btn btn-primary btn-sm">
+              + Nuevo Rack
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <!-- SUB-VISTA A: HUB DE RACKS + MATRIZ DE ELEVACIÓN 2D (ADN) -->
+      <div id="bodega-view-matrix" class="adn-matrix-layout mt-1">
+        <!-- Columna izquierda: Hub Selector de Racks -->
+        <aside class="card adn-hub-card">
+          <div class="card-header">
+            <h3>Racks de Almacenamiento</h3>
+            <span id="adn-racks-count" class="pill pill-info">0</span>
+          </div>
+          <input type="search" id="adn-rack-search" placeholder="Buscar rack, pasillo o comercial..." aria-label="Buscar rack" />
+          <div id="adn-rack-hub-list" class="adn-hub-list">
+            <p class="empty-state">No hay racks creados. Usa "+ Nuevo Rack" o "⚡ Datos Demo".</p>
+          </div>
+        </aside>
+
+        <!-- Columna derecha: Matriz de Elevación 2D + Dock Inferior -->
+        <article class="card adn-elevation-card">
+          <div id="adn-elevation-empty" class="empty-state">
+            Selecciona un rack a la izquierda para abrir su <strong>Matriz 2D de Elevación</strong> (Niveles × Módulos × 2 Estibas).
+          </div>
+
+          <div id="adn-elevation-workspace" class="hidden">
+            <!-- Header del Rack activo -->
+            <div class="adn-elev-header">
+              <div>
+                <div class="toolbar">
+                  <h2 id="adn-elev-title">Rack</h2>
+                  <span id="adn-elev-dims" class="pill pill-info"></span>
+                  <span id="adn-elev-com"></span>
+                </div>
+                <p id="adn-elev-sub" class="helper-text">Toca una celda (Módulo · Nivel) para gestionar sus 2 posiciones (E1 y E2).</p>
+              </div>
+              <div class="toolbar">
+                <button type="button" id="btn-edit-selected-rack" class="btn btn-secondary btn-sm">✏️ Editar</button>
+                <button type="button" id="btn-delete-selected-rack" class="btn btn-danger btn-sm">🗑️</button>
+              </div>
+            </div>
+
+            <!-- Barra de filtros de ocupación (Todos | Con Stock | Vacíos) -->
+            <div class="adn-filter-bar">
+              <div class="segmented-ctrl" role="group" aria-label="Filtro de ocupación">
+                <button type="button" class="seg-btn active" data-occ-filter="todos">Todos</button>
+                <button type="button" class="seg-btn" data-occ-filter="ocupados">Con Stock</button>
+                <button type="button" class="seg-btn" data-occ-filter="vacios">Vacíos</button>
+              </div>
+              <span id="adn-elev-stats" class="helper-text"></span>
+            </div>
+
+            <!-- Matriz de Elevación: Niveles (N3..N1) × Módulos (M01..M0N) -->
+            <div class="adn-matrix-scroll">
+              <div id="adn-elevation-grid" class="adn-elevation-grid"></div>
+            </div>
+
+            <!-- Dock Inferior: Inspección y Gestión Rápida 2D (Slot 1 / E1 y Slot 2 / E2) -->
+            <div id="adn-bottom-dock" class="adn-bottom-dock">
+              <div id="adn-dock-empty" class="empty-state" style="padding:0.9rem;">
+                Toca cualquier celda <strong>M01 · N1</strong> de la matriz superior para inspeccionar o asignar productos en <strong>Estiba 1</strong> y <strong>Estiba 2</strong>.
+              </div>
+              <div id="adn-dock-active" class="hidden">
+                <div class="adn-dock-header">
+                  <span id="adn-dock-pos-badge" class="pill pill-info"></span>
+                  <span id="adn-dock-pos-desc" class="helper-text"></span>
+                </div>
+                <div id="adn-dock-slots" class="adn-dock-slots"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- SUB-VISTA B: PLANO DE PLANTA 2D (COORDENADAS X, Y PARA PICKING) -->
+      <div id="bodega-view-floorplan" class="hidden mt-1">
         <article class="card">
           <div class="card-header">
             <div>
-              <h2>Plano 2D de la Bodega</h2>
+              <h2>Plano de Planta 2D (Coordenadas X, Y)</h2>
               <p class="helper-text">
-                Haz clic en una celda vacía para crear un rack o haz clic en un rack existente para gestionar sus 2 posiciones por nivel.
+                Haz clic en una celda libre para ubicar un nuevo rack, o clic en un rack existente para abrir su Matriz 2D.
               </p>
             </div>
             <div class="toolbar">
               <button type="button" id="btn-set-start-mode" class="btn btn-secondary btn-sm">
                 📍 Mover Punto de Inicio
               </button>
-              <button type="button" id="btn-open-new-rack" class="btn btn-primary btn-sm">
-                + Nuevo Rack
-              </button>
             </div>
           </div>
 
           <div class="map-legend">
             <span><i class="legend-dot start"></i> Inicio / Despacho</span>
-            <span><i class="legend-dot rack"></i> Rack 2D (clic para inspeccionar)</span>
+            <span><i class="legend-dot rack"></i> Rack 2D (clic para abrir matriz)</span>
             <span><i class="legend-dot empty"></i> Celda libre (clic para crear rack)</span>
           </div>
 
@@ -436,52 +524,6 @@
             <div id="warehouse-grid-2d" class="warehouse-grid" aria-label="Mapa 2D de racks"></div>
           </div>
         </article>
-
-        <!-- Inspector lateral de Rack -->
-        <aside class="card" id="rack-inspector">
-          <div class="card-header">
-            <h2 id="inspector-title">Inspector de Rack</h2>
-          </div>
-          <div id="inspector-empty" class="empty-state">
-            Selecciona un rack en el mapa 2D para ver sus niveles (Posición 1 y Posición 2), moverlo o asignarle productos.
-          </div>
-          <div id="inspector-content" class="hidden">
-            <div class="rack-meta" id="inspector-meta"></div>
-
-            <div class="inspector-actions">
-              <button type="button" id="btn-edit-selected-rack" class="btn btn-secondary btn-sm">✏️ Editar / Mover</button>
-              <button type="button" id="btn-delete-selected-rack" class="btn btn-danger btn-sm">🗑️ Eliminar Rack</button>
-            </div>
-
-            <hr class="divider" />
-            <h3>Vista de Posiciones del Rack (Clic para seleccionar)</h3>
-            <div id="inspector-slots-matrix" class="rack-slots-matrix"></div>
-
-            <hr class="divider" />
-            <h3>Asignar Producto a este Rack</h3>
-            <form id="assign-product-form" class="form-grid compact">
-              <div class="form-field full">
-                <label for="assign-product-select">Producto</label>
-                <select id="assign-product-select" required></select>
-              </div>
-              <div class="form-field">
-                <label for="assign-level">Nivel</label>
-                <input type="number" id="assign-level" value="1" min="1" max="10" />
-              </div>
-              <div class="form-field">
-                <label for="assign-slot">Posición (1 = Lado A, 2 = Lado B)</label>
-                <input type="number" id="assign-slot" value="1" min="1" max="20" />
-              </div>
-              <div class="form-actions full">
-                <button type="submit" class="btn btn-primary btn-sm">📍 Ubicar aquí</button>
-              </div>
-            </form>
-
-            <hr class="divider" />
-            <h3>Productos en este Rack</h3>
-            <ul id="inspector-products-list" class="product-list"></ul>
-          </div>
-        </aside>
       </div>
     </section>
 

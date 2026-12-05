@@ -152,6 +152,7 @@ def create_product(data: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
         rack_id = None
     rack_level = int(data.get("rack_level", 1) or 1)
     rack_slot = int(data.get("rack_slot", 1) or 1)
+    rack_module = int(data.get("rack_module", 1) or 1)
     commercial_id = data.get("commercial_id") or None
     if commercial_id == "":
         commercial_id = None
@@ -168,8 +169,8 @@ def create_product(data: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
             """
             INSERT INTO products (
                 barcode, sku, name, name_normalized, category,
-                stock, rack_id, rack_level, rack_slot, commercial_id, extra_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                stock, rack_id, rack_module, rack_level, rack_slot, commercial_id, extra_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 barcode,
@@ -179,6 +180,7 @@ def create_product(data: Dict[str, Any]) -> Tuple[Dict[str, Any], int]:
                 category,
                 stock,
                 rack_id,
+                rack_module,
                 rack_level,
                 rack_slot,
                 commercial_id,
@@ -217,6 +219,7 @@ def update_product(product_id: int, data: Dict[str, Any]) -> Tuple[Dict[str, Any
         if "rack_id" in data:
             rack_id = data["rack_id"] if data["rack_id"] not in ("", None) else None
 
+        rack_module = int(data.get("rack_module", current["rack_module"]) or 1)
         rack_level = int(data.get("rack_level", current["rack_level"]) or 1)
         rack_slot = int(data.get("rack_slot", current["rack_slot"]) or 1)
 
@@ -232,7 +235,7 @@ def update_product(product_id: int, data: Dict[str, Any]) -> Tuple[Dict[str, Any
             """
             UPDATE products
             SET barcode = ?, sku = ?, name = ?, name_normalized = ?, category = ?,
-                stock = ?, rack_id = ?, rack_level = ?, rack_slot = ?, commercial_id = ?,
+                stock = ?, rack_id = ?, rack_module = ?, rack_level = ?, rack_slot = ?, commercial_id = ?,
                 extra_json = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
             """,
@@ -244,6 +247,7 @@ def update_product(product_id: int, data: Dict[str, Any]) -> Tuple[Dict[str, Any
                 category,
                 stock,
                 rack_id,
+                rack_module,
                 rack_level,
                 rack_slot,
                 commercial_id,

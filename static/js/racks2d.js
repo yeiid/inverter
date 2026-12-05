@@ -3,9 +3,18 @@ window.WMS = window.WMS || {};
 WMS.racks2d = (function () {
   let config = { grid_cols: 14, grid_rows: 10, start_x: 0, start_y: 0 };
   let racks = [];
+  let allProducts = [];
   let selectedRackId = null;
+  let selectedCell = null; // { module: 1, level: 1 }
+  let occFilter = "todos"; // 'todos' | 'ocupados' | 'vacios'
+  let assigningSlot = null; // 1 | 2 | null
+  let assignSearch = "";
   let setStartMode = false;
+  let currentSubView = "matrix"; // 'matrix' | 'floorplan'
 
+  /* -----------------------------------------------------------------------
+   * 1. RENDERIZADOR DEL PLANO DE PLANTA 2D (usado en Planta, Picking y Gemelo Digital)
+   * ----------------------------------------------------------------------- */
   function renderMapInto(containerEl, opts = {}) {
     const { interactive = true, routeStops = null } = opts;
     if (!containerEl) return;
@@ -17,7 +26,6 @@ WMS.racks2d = (function () {
     containerEl.style.gridTemplateColumns = `repeat(${cols}, minmax(32px, 1fr))`;
     containerEl.style.gridTemplateRows = `repeat(${rows}, 38px)`;
 
-    // Celdas base
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
         const cell = document.createElement("div");
@@ -42,7 +50,6 @@ WMS.racks2d = (function () {
       }
     }
 
-    // Racks 2D
     for (const r of racks) {
       const el = document.createElement("div");
       el.className = "rack-block";
@@ -59,12 +66,12 @@ WMS.racks2d = (function () {
         el.addEventListener("click", (e) => {
           e.stopPropagation();
           selectRack(r.id);
+          switchSubView("matrix");
         });
       }
       containerEl.appendChild(el);
     }
 
-    // Superposición SVG del recorrido de picking optimizado
     if (routeStops && routeStops.length > 0) {
       const svgNS = "http://www.w3.org/2000/svg";
       const svg = document.createElementNS(svgNS, "svg");
@@ -84,14 +91,10 @@ WMS.racks2d = (function () {
           label: String(stop.step),
         });
       }
-      // Regreso al despacho
       points.push({ x: sx, y: sy, label: "" });
 
       const polyline = document.createElementNS(svgNS, "polyline");
-      polyline.setAttribute(
-        "points",
-        points.map((p) => `${p.x},${p.y}`).join(" ")
-      );
+      polyline.setAttribute("points", points.map((p) => `${p.x},${p.y}`).join(" "));
       polyline.setAttribute("fill", "none");
       polyline.setAttribute("stroke", "#facc15");
       polyline.setAttribute("stroke-width", "12");
@@ -100,7 +103,6 @@ WMS.racks2d = (function () {
       polyline.setAttribute("stroke-dasharray", "22 14");
       svg.appendChild(polyline);
 
-      // Marcadores numerados en cada parada
       for (let i = 1; i < points.length - 1; i++) {
         const p = points[i];
         const circle = document.createElementNS(svgNS, "circle");
@@ -124,6 +126,319 @@ WMS.racks2d = (function () {
       }
 
       containerEl.appendChild(svg);
+    }
+  }
+
+  /* -----------------------------------------------------------------------
+   * 2. HUB SELECTOR DE RACKS (ESTILO INVENTARIO ADN)
+   * ----------------------------------------------------------------------- */
+  function renderRackHub() {
+    const listEl = document.getElementById("adn-rack-hub-list");
+    const countEl = document.getElementById("adn-racks-count");
+    if (!listEl) return;
+
+    const q = (document.getElementById("adn-rack-search")?.value || "").trim().toLowerCase();
+    const filtered = racks.filter((r) => {
+      if (!q) return true;
+      return (
+        (r.code || "").toLowerCase().includes(q) ||
+        (r.name || "").toLowerCase().includes(q) ||
+        (r.aisle || "").toLowerCase().includes(q) ||
+        (r.commercial_name || "").toLowerCase().includes(q)
+      );
+    });
+
+    if (countEl) countEl.textContent = String(filtered.length);
+
+    if (!filtered.length) {
+      listEl.innerHTML =
+        '<p class="empty-state">No hay racks que coincidan. Crea uno con "+ Nuevo Rack" o carga Datos Demo.</p>';
+      return;
+    }
+
+    // Agrupar por Pasillo / Zona
+    const groups = {};
+    for (const r of filtered) {
+      const key = r.aisle || "General";
+      groups[key] = groups[key] || [];
+      groups[key].push(r);
+    }
+
+    listEl.innerHTML = Object.entries(groups)
+      .map(([aisle, list]) => {
+        const cards = list
+          .map((r) => {
+            const mods = Math.max(1, r.width || 1);
+            const lvls = Math.max(1, r.levels || 1);
+            const slots = Math.max(1, r.slots_per_level || 2);
+            const totalSlots = mods * lvls * slots;
+            const isSel = r.id === selectedRackId ? "selected" : "";
+            const dotColor = r.color || r.commercial_color || "#3b82f6";
+            const comBadge = r.commercial_code
+              ? `<span class="adn-mini-tag" style="border-color:${WMS.escapeHtml(dotColor)}">${WMS.escapeHtml(r.commercial_code)}</span>`
+              : "";
+            return `
+              <button type="button" class="adn-hub-item ${isSel}" data-hub-rack-id="${r.id}">
+                <div class="adn-hub-item-top">
+                  <span class="adn-hub-code">
+                    <i class="com-dot" style="background:${WMS.escapeHtml(dotColor)}"></i>
+                    ${WMS.escapeHtml(r.code)}
+                  </span>
+                  <span class="adn-hub-occ">${r.product_count || 0}/${totalSlots}</span>
+                </div>
+                <div class="adn-hub-item-sub">
+                  <span>${mods}M × ${lvls}N · ${slots}E</span>
+                  ${comBadge}
+                </div>
+              </button>
+            `;
+          })
+          .join("");
+
+        return `
+          <div class="adn-hub-group">
+            <div class="adn-hub-group-title">${WMS.escapeHtml(aisle)}</div>
+            ${cards}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  /* -----------------------------------------------------------------------
+   * 3. MATRIZ DE ELEVACIÓN 2D (NIVELES × MÓDULOS × ESTIBAS E1/E2 - ESTILO ADN)
+   * ----------------------------------------------------------------------- */
+  function renderElevationMatrix() {
+    const emptyEl = document.getElementById("adn-elevation-empty");
+    const workspaceEl = document.getElementById("adn-elevation-workspace");
+    const gridEl = document.getElementById("adn-elevation-grid");
+    if (!gridEl) return;
+
+    const rack = racks.find((r) => r.id === selectedRackId);
+    if (!rack) {
+      emptyEl.classList.remove("hidden");
+      workspaceEl.classList.add("hidden");
+      return;
+    }
+
+    emptyEl.classList.add("hidden");
+    workspaceEl.classList.remove("hidden");
+
+    const mods = Math.max(1, rack.width || 3);
+    const lvls = Math.max(1, rack.levels || 3);
+    const slotsPerCell = Math.max(2, rack.slots_per_level || 2);
+    const prods = rack.products || [];
+
+    document.getElementById("adn-elev-title").textContent = `${rack.code} · ${rack.name}`;
+    document.getElementById("adn-elev-dims").textContent = `${mods} Mód × ${lvls} Niv · ${slotsPerCell} Estibas`;
+    document.getElementById("adn-elev-com").innerHTML = WMS.commercials
+      ? WMS.commercials.badgeHtml(rack.commercial_name, rack.commercial_color)
+      : "";
+
+    // Indexar productos por (módulo, nivel, slot)
+    const cellMap = {};
+    for (const p of prods) {
+      const m = Math.max(1, Math.min(mods, p.rack_module || 1));
+      const n = Math.max(1, Math.min(lvls, p.rack_level || 1));
+      const s = Math.max(1, p.rack_slot || 1);
+      const key = `${m}-${n}`;
+      cellMap[key] = cellMap[key] || {};
+      cellMap[key][s] = p;
+    }
+
+    const occupiedCells = Object.keys(cellMap).length;
+    document.getElementById("adn-elev-stats").textContent =
+      `Ocupación: ${occupiedCells}/${mods * lvls} celdas · ${prods.length} productos (${rack.total_stock || 0} uds)`;
+
+    // Niveles de arriba hacia abajo (ej. N3, N2, N1) como en InvertarioADN
+    const rowsHtml = [];
+    for (let lvl = lvls; lvl >= 1; lvl--) {
+      const cellsHtml = [];
+      for (let mod = 1; mod <= mods; mod++) {
+        const slotItems = cellMap[`${mod}-${lvl}`] || {};
+        const hasItems = Object.keys(slotItems).length > 0;
+        const dimmed =
+          (occFilter === "ocupados" && !hasItems) || (occFilter === "vacios" && hasItems);
+        const isSel = selectedCell && selectedCell.module === mod && selectedCell.level === lvl;
+
+        const e1 = slotItems[1];
+        const e2 = slotItems[2];
+
+        cellsHtml.push(`
+          <button type="button"
+                  class="adn-cell ${hasItems ? "occupied" : ""} ${isSel ? "selected" : ""} ${dimmed ? "dimmed" : ""}"
+                  data-cell-mod="${mod}" data-cell-lvl="${lvl}"
+                  title="Módulo M${String(mod).padStart(2, "0")} · Nivel N${lvl}">
+            <div class="adn-cell-head">
+              <span class="adn-cell-code">M${String(mod).padStart(2, "0")}</span>
+              <span class="adn-cell-dot ${isSel ? "pulse" : hasItems ? "on" : ""}"></span>
+            </div>
+            <div class="adn-cell-slots">
+              <span class="adn-slot-pill ${e1 ? "filled" : ""}" title="${e1 ? WMS.escapeHtml(e1.name) : "Estiba 1 Libre"}">
+                ${e1 ? `${e1.stock}` : "E1"}
+              </span>
+              <span class="adn-slot-pill ${e2 ? "filled" : ""}" title="${e2 ? WMS.escapeHtml(e2.name) : "Estiba 2 Libre"}">
+                ${e2 ? `${e2.stock}` : "E2"}
+              </span>
+            </div>
+          </button>
+        `);
+      }
+
+      rowsHtml.push(`
+        <div class="adn-level-row">
+          <div class="adn-level-tag">
+            <small>NIV</small>
+            <strong>N${lvl}</strong>
+          </div>
+          <div class="adn-cells-row">${cellsHtml.join("")}</div>
+        </div>
+      `);
+    }
+
+    // Pie de etiquetas de Módulos (M01, M02, ...)
+    const modHeaders = [];
+    for (let mod = 1; mod <= mods; mod++) {
+      modHeaders.push(`<div class="adn-mod-label">M${String(mod).padStart(2, "0")}</div>`);
+    }
+    rowsHtml.push(`
+      <div class="adn-level-row adn-mod-footer">
+        <div class="adn-mod-corner">MOD</div>
+        <div class="adn-cells-row">${modHeaders.join("")}</div>
+      </div>
+    `);
+
+    gridEl.innerHTML = rowsHtml.join("");
+    renderBottomDock(rack, cellMap);
+  }
+
+  /* -----------------------------------------------------------------------
+   * 4. DOCK INFERIOR: TARJETAS SLOT 1 (ESTIBA 1) Y SLOT 2 (ESTIBA 2)
+   * ----------------------------------------------------------------------- */
+  function renderBottomDock(rack, cellMap) {
+    const emptyEl = document.getElementById("adn-dock-empty");
+    const activeEl = document.getElementById("adn-dock-active");
+    const slotsEl = document.getElementById("adn-dock-slots");
+
+    if (!selectedCell) {
+      emptyEl.classList.remove("hidden");
+      activeEl.classList.add("hidden");
+      return;
+    }
+
+    emptyEl.classList.add("hidden");
+    activeEl.classList.remove("hidden");
+
+    const { module: mod, level: lvl } = selectedCell;
+    const posCode = `${rack.code}-M${String(mod).padStart(2, "0")}-N${lvl}`;
+    document.getElementById("adn-dock-pos-badge").textContent = posCode;
+    document.getElementById("adn-dock-pos-desc").textContent =
+      `Módulo ${mod} · Nivel ${lvl} · 2 Estibas disponibles (E1 / E2)`;
+
+    const slotItems = cellMap[`${mod}-${lvl}`] || {};
+
+    slotsEl.innerHTML = [1, 2]
+      .map((slotNum) => {
+        const prod = slotItems[slotNum];
+        const isAssigning = assigningSlot === slotNum;
+
+        if (prod) {
+          return `
+            <div class="adn-dock-card occupied">
+              <div class="adn-dock-card-head">
+                <span class="adn-dock-slot-name">Slot ${slotNum} (Estiba ${slotNum})</span>
+                <span class="pill pill-success">${prod.stock} uds</span>
+              </div>
+              <div class="adn-dock-prod-row">
+                <div class="adn-dock-prod-info">
+                  <strong>${WMS.escapeHtml(prod.name)}</strong>
+                  <span class="code-chip">${WMS.escapeHtml(prod.barcode)}</span>
+                </div>
+                <button type="button" class="btn btn-danger btn-sm" data-release-prod="${prod.id}" title="Liberar estiba">
+                  🗑️ Liberar
+                </button>
+              </div>
+            </div>
+          `;
+        }
+
+        if (isAssigning) {
+          const q = assignSearch.trim().toLowerCase();
+          const candidates = allProducts
+            .filter((p) => {
+              if (!q) return true;
+              return (
+                (p.name || "").toLowerCase().includes(q) ||
+                (p.barcode || "").toLowerCase().includes(q) ||
+                (p.sku || "").toLowerCase().includes(q)
+              );
+            })
+            .slice(0, 6);
+
+          const candHtml = candidates.length
+            ? candidates
+                .map(
+                  (p) => `
+                  <button type="button" class="adn-quick-pick-item" data-quick-assign-prod="${p.id}" data-quick-assign-slot="${slotNum}">
+                    <span>
+                      <strong>${WMS.escapeHtml(p.name)}</strong>
+                      <small>${WMS.escapeHtml(p.barcode)}${p.rack_code ? ` · en ${WMS.escapeHtml(p.rack_code)}` : " · Sin rack"}</small>
+                    </span>
+                    <span class="pill pill-info">+ Ubicar</span>
+                  </button>
+                `
+                )
+                .join("")
+            : '<p class="helper-text">No hay productos en inventario que coincidan.</p>';
+
+          return `
+            <div class="adn-dock-card assigning">
+              <div class="adn-dock-card-head">
+                <span class="adn-dock-slot-name">Asignar en Estiba ${slotNum}</span>
+                <button type="button" class="btn btn-ghost btn-sm" data-cancel-assign="1">✕</button>
+              </div>
+              <input type="search" class="adn-quick-search" id="adn-quick-search-input"
+                     value="${WMS.escapeHtml(assignSearch)}"
+                     placeholder="Buscar producto por nombre o código..." />
+              <div class="adn-quick-pick-list">${candHtml}</div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="adn-dock-card empty">
+            <div class="adn-dock-card-head">
+              <span class="adn-dock-slot-name">Slot ${slotNum} (Estiba ${slotNum})</span>
+              <span class="pill pill-warning">Libre</span>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" data-open-assign-slot="${slotNum}">
+              + Asignar producto aquí
+            </button>
+          </div>
+        `;
+      })
+      .join("");
+
+    if (assigningSlot !== null) {
+      const inp = document.getElementById("adn-quick-search-input");
+      if (inp) {
+        inp.focus();
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+      }
+    }
+  }
+
+  /* -----------------------------------------------------------------------
+   * 5. INTERACCIONES Y MODAL DE RACK
+   * ----------------------------------------------------------------------- */
+  function switchSubView(view) {
+    currentSubView = view;
+    document.getElementById("bodega-view-matrix").classList.toggle("hidden", view !== "matrix");
+    document.getElementById("bodega-view-floorplan").classList.toggle("hidden", view !== "floorplan");
+    document.getElementById("btn-view-matrix").classList.toggle("active", view === "matrix");
+    document.getElementById("btn-view-floorplan").classList.toggle("active", view === "floorplan");
+    if (view === "floorplan") {
+      renderMainMap();
     }
   }
 
@@ -171,113 +486,19 @@ WMS.racks2d = (function () {
 
   function selectRack(rackId) {
     selectedRackId = rackId;
+    selectedCell = { module: 1, level: 1 };
+    assigningSlot = null;
+    assignSearch = "";
+    renderRackHub();
+    renderElevationMatrix();
     renderMainMap();
-    renderInspector();
-  }
-
-  function renderInspector() {
-    const emptyEl = document.getElementById("inspector-empty");
-    const contentEl = document.getElementById("inspector-content");
-    const titleEl = document.getElementById("inspector-title");
-    const rack = racks.find((r) => r.id === selectedRackId);
-
-    if (!rack) {
-      titleEl.textContent = "Inspector de Rack";
-      emptyEl.classList.remove("hidden");
-      contentEl.classList.add("hidden");
-      return;
-    }
-
-    titleEl.textContent = `Rack ${rack.code}`;
-    emptyEl.classList.add("hidden");
-    contentEl.classList.remove("hidden");
-
-    document.getElementById("inspector-meta").innerHTML = `
-      <div><strong>Pasillo:</strong> ${WMS.escapeHtml(rack.aisle || "General")}</div>
-      <div><strong>Coords 2D:</strong> (${rack.x}, ${rack.y})</div>
-      <div><strong>Capacidad:</strong> ${rack.levels} Niv. × ${rack.slots_per_level} Pos.</div>
-      <div><strong>Comercial:</strong> ${WMS.escapeHtml(rack.commercial_name || "General")}</div>
-    `;
-
-    document.getElementById("assign-level").max = rack.levels;
-    document.getElementById("assign-slot").max = rack.slots_per_level;
-
-    const prods = rack.products || [];
-
-    // Renderizar matriz visual de posiciones (ej. 2 posiciones por nivel: Pos 1 / Lado A y Pos 2 / Lado B)
-    const matrixEl = document.getElementById("inspector-slots-matrix");
-    if (matrixEl) {
-      const slotMap = {};
-      for (const p of prods) {
-        const key = `${p.rack_level}-${p.rack_slot}`;
-        slotMap[key] = slotMap[key] || [];
-        slotMap[key].push(p);
-      }
-      const rowsHtml = [];
-      for (let lvl = rack.levels; lvl >= 1; lvl--) {
-        const slotsHtml = [];
-        for (let sl = 1; sl <= rack.slots_per_level; sl++) {
-          const items = slotMap[`${lvl}-${sl}`] || [];
-          const occupied = items.length > 0;
-          const sideLabel = rack.slots_per_level === 2 ? (sl === 1 ? "Pos 1 (A)" : "Pos 2 (B)") : `Pos ${sl}`;
-          const prodLabel = occupied
-            ? items.map((x) => x.name).join(", ")
-            : "Libre";
-          slotsHtml.push(`
-            <button type="button" class="rack-slot-card ${occupied ? "occupied" : ""}"
-                    data-pick-level="${lvl}" data-pick-slot="${sl}"
-                    title="Nivel ${lvl} · ${sideLabel}: ${WMS.escapeHtml(prodLabel)}">
-              <span class="rack-slot-title">${sideLabel}</span>
-              <span class="rack-slot-prod">${WMS.escapeHtml(prodLabel)}</span>
-            </button>
-          `);
-        }
-        rowsHtml.push(`
-          <div class="rack-level-row">
-            <div class="rack-level-label">N${lvl}</div>
-            ${slotsHtml.join("")}
-          </div>
-        `);
-      }
-      matrixEl.innerHTML = rowsHtml.join("");
-    }
-
-    const listEl = document.getElementById("inspector-products-list");
-    if (!prods.length) {
-      listEl.innerHTML = '<li class="empty-state">Este rack aún no tiene productos asignados.</li>';
-    } else {
-      listEl.innerHTML = prods
-        .map(
-          (p) => `
-          <li>
-            <div>
-              <strong>${WMS.escapeHtml(p.name)}</strong><br/>
-              <span class="code-chip">${WMS.escapeHtml(p.barcode)}</span>
-              <small>Nivel ${p.rack_level} · Pos ${p.rack_slot} · Stock ${p.stock}</small>
-            </div>
-            <button type="button" class="btn btn-ghost btn-sm" data-unassign-id="${p.id}" title="Quitar del rack">✕</button>
-          </li>
-        `
-        )
-        .join("");
-    }
   }
 
   function syncProductSelector(products) {
-    const select = document.getElementById("assign-product-select");
-    if (!select) return;
-    if (!products.length) {
-      select.innerHTML = '<option value="">No hay productos en inventario</option>';
-      return;
+    allProducts = products || [];
+    if (selectedRackId) {
+      renderElevationMatrix();
     }
-    select.innerHTML = products
-      .map(
-        (p) =>
-          `<option value="${p.id}">${WMS.escapeHtml(p.name)} (${WMS.escapeHtml(p.barcode)})${
-            p.rack_code ? ` [${WMS.escapeHtml(p.rack_code)}]` : " [Sin rack]"
-          }</option>`
-      )
-      .join("");
   }
 
   function renderMainMap() {
@@ -292,8 +513,19 @@ WMS.racks2d = (function () {
     if (!ok) return;
     config = data.config;
     racks = data.racks || [];
+
+    if (selectedRackId && !racks.some((r) => r.id === selectedRackId)) {
+      selectedRackId = null;
+      selectedCell = null;
+    }
+    if (!selectedRackId && racks.length > 0) {
+      selectedRackId = racks[0].id;
+      selectedCell = { module: 1, level: 1 };
+    }
+
+    renderRackHub();
+    renderElevationMatrix();
     renderMainMap();
-    renderInspector();
     if (WMS.inventory) WMS.inventory.populateRackSelect(racks);
     if (WMS.digitalTwin) WMS.digitalTwin.syncRackSelects(racks);
   }
@@ -301,12 +533,108 @@ WMS.racks2d = (function () {
   function bindEvents() {
     const dialog = document.getElementById("rack-dialog");
 
-    document.getElementById("btn-open-new-rack").addEventListener("click", () => {
-      openRackDialog({});
+    document.getElementById("btn-view-matrix").addEventListener("click", () => switchSubView("matrix"));
+    document.getElementById("btn-view-floorplan").addEventListener("click", () => switchSubView("floorplan"));
+
+    document.getElementById("btn-open-new-rack").addEventListener("click", () => openRackDialog({}));
+    document.getElementById("btn-cancel-rack-dialog").addEventListener("click", () => dialog.close());
+
+    document.getElementById("adn-rack-search").addEventListener("input", () => renderRackHub());
+
+    document.getElementById("adn-rack-hub-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-hub-rack-id]");
+      if (!btn) return;
+      selectRack(parseInt(btn.dataset.hubRackId, 10));
     });
 
-    document.getElementById("btn-cancel-rack-dialog").addEventListener("click", () => {
-      dialog.close();
+    // Filtros de ocupación (Todos | Con Stock | Vacíos)
+    document.querySelectorAll("button[data-occ-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        occFilter = btn.dataset.occFilter;
+        document.querySelectorAll("button[data-occ-filter]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        renderElevationMatrix();
+      });
+    });
+
+    // Clic en celda (Módulo, Nivel) de la matriz 2D
+    document.getElementById("adn-elevation-grid").addEventListener("click", (e) => {
+      const cell = e.target.closest("button[data-cell-mod]");
+      if (!cell) return;
+      selectedCell = {
+        module: parseInt(cell.dataset.cellMod, 10),
+        level: parseInt(cell.dataset.cellLvl, 10),
+      };
+      assigningSlot = null;
+      assignSearch = "";
+      renderElevationMatrix();
+    });
+
+    // Acciones del Dock Inferior (Asignar en E1/E2, buscar producto, liberar)
+    document.getElementById("adn-dock-slots").addEventListener("click", async (e) => {
+      const openBtn = e.target.closest("button[data-open-assign-slot]");
+      if (openBtn) {
+        assigningSlot = parseInt(openBtn.dataset.openAssignSlot, 10);
+        assignSearch = "";
+        renderElevationMatrix();
+        return;
+      }
+
+      if (e.target.closest("button[data-cancel-assign]")) {
+        assigningSlot = null;
+        assignSearch = "";
+        renderElevationMatrix();
+        return;
+      }
+
+      const pickBtn = e.target.closest("button[data-quick-assign-prod]");
+      if (pickBtn && selectedRackId && selectedCell) {
+        const prodId = parseInt(pickBtn.dataset.quickAssignProd, 10);
+        const slot = parseInt(pickBtn.dataset.quickAssignSlot, 10);
+        const { ok, data } = await WMS.api(`/api/products/${prodId}`, {
+          method: "PUT",
+          body: {
+            rack_id: selectedRackId,
+            rack_module: selectedCell.module,
+            rack_level: selectedCell.level,
+            rack_slot: slot,
+          },
+        });
+        if (ok) {
+          assigningSlot = null;
+          assignSearch = "";
+          WMS.toast(
+            `Ubicado en ${data.product.rack_code} · M${String(selectedCell.module).padStart(2, "0")} · N${selectedCell.level} · E${slot}`,
+            "success"
+          );
+          await WMS.refreshAll();
+        } else {
+          WMS.toast(data.error || "No se pudo ubicar el producto", "error");
+        }
+        return;
+      }
+
+      const relBtn = e.target.closest("button[data-release-prod]");
+      if (relBtn) {
+        const prodId = relBtn.dataset.releaseProd;
+        if (!confirm("¿Liberar esta estiba? El producto seguirá en el inventario sin rack asignado.")) return;
+        const { ok } = await WMS.api(`/api/products/${prodId}`, {
+          method: "PUT",
+          body: { rack_id: null },
+        });
+        if (ok) {
+          WMS.toast("Estiba liberada", "info");
+          await WMS.refreshAll();
+        }
+      }
+    });
+
+    document.getElementById("adn-dock-slots").addEventListener("input", (e) => {
+      if (e.target.id === "adn-quick-search-input") {
+        assignSearch = e.target.value;
+        renderElevationMatrix();
+      }
     });
 
     document.getElementById("btn-set-start-mode").addEventListener("click", (e) => {
@@ -340,7 +668,8 @@ WMS.racks2d = (function () {
       if (ok) {
         dialog.close();
         selectedRackId = data.rack.id;
-        WMS.toast(id ? "Rack actualizado" : `Rack ${data.rack.code} creado en el mapa 2D`, "success");
+        selectedCell = { module: 1, level: 1 };
+        WMS.toast(id ? "Rack actualizado" : `Rack ${data.rack.code} creado`, "success");
         await WMS.refreshAll();
       } else {
         WMS.toast(data.error || "Error guardando rack", "error");
@@ -359,53 +688,8 @@ WMS.racks2d = (function () {
       const { ok } = await WMS.api(`/api/racks/${rack.id}`, { method: "DELETE" });
       if (ok) {
         selectedRackId = null;
+        selectedCell = null;
         WMS.toast(`Rack ${rack.code} eliminado`, "info");
-        await WMS.refreshAll();
-      }
-    });
-
-    document.getElementById("assign-product-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!selectedRackId) return;
-      const prodId = document.getElementById("assign-product-select").value;
-      if (!prodId) return;
-      const rack_level = parseInt(document.getElementById("assign-level").value, 10) || 1;
-      const rack_slot = parseInt(document.getElementById("assign-slot").value, 10) || 1;
-      const { ok, data } = await WMS.api(`/api/products/${prodId}`, {
-        method: "PUT",
-        body: { rack_id: selectedRackId, rack_level, rack_slot },
-      });
-      if (ok) {
-        WMS.toast(`Producto ubicado en ${data.product.rack_code} (N${rack_level}·P${rack_slot})`, "success");
-        await WMS.refreshAll();
-      } else {
-        WMS.toast(data.error || "No se pudo asignar el producto", "error");
-      }
-    });
-
-    document.getElementById("inspector-slots-matrix").addEventListener("click", (e) => {
-      const card = e.target.closest("button[data-pick-level]");
-      if (!card) return;
-      const lvl = card.dataset.pickLevel;
-      const sl = card.dataset.pickSlot;
-      document.getElementById("assign-level").value = lvl;
-      document.getElementById("assign-slot").value = sl;
-      document.querySelectorAll("#inspector-slots-matrix .rack-slot-card").forEach((el) => {
-        el.classList.toggle("active-slot", el === card);
-      });
-      WMS.toast(`Seleccionado Nivel ${lvl} · Posición ${sl}`, "info");
-    });
-
-    document.getElementById("inspector-products-list").addEventListener("click", async (e) => {
-      const btn = e.target.closest("button[data-unassign-id]");
-      if (!btn) return;
-      const prodId = btn.dataset.unassignId;
-      const { ok } = await WMS.api(`/api/products/${prodId}`, {
-        method: "PUT",
-        body: { rack_id: null },
-      });
-      if (ok) {
-        WMS.toast("Producto desasignado del rack", "info");
         await WMS.refreshAll();
       }
     });

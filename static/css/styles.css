@@ -1082,5 +1082,458 @@ dialog {
   }
 }
 
+/* ==================== BODEGA 2D ESTILO INVENTARIO ADN ==================== */
+.segmented-ctrl {
+  display: inline-flex;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.seg-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.4rem 0.75rem;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.seg-btn:hover {
+  color: var(--text);
+}
+
+.seg-btn.active {
+  background: var(--primary);
+  color: #fff;
+  box-shadow: 0 2px 10px rgba(59, 130, 246, 0.35);
+}
+
+.adn-matrix-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .adn-matrix-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adn-hub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 0.2rem;
+}
+
+.adn-hub-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.adn-hub-group-title {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  padding: 0 0.25rem;
+}
+
+.adn-hub-item {
+  width: 100%;
+  text-align: left;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 0.65rem 0.75rem;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+
+.adn-hub-item:hover {
+  border-color: #475569;
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.adn-hub-item.selected {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.35);
+}
+
+.adn-hub-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.adn-hub-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 800;
+  font-size: 0.88rem;
+}
+
+.adn-hub-occ {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-2);
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+}
+
+.adn-hub-item-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.3rem;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.adn-mini-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--primary);
+  color: var(--text);
+}
+
+.adn-elev-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.adn-elev-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.adn-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+}
+
+.adn-matrix-scroll {
+  overflow-x: auto;
+  background: #070b14;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.9rem;
+  -webkit-overflow-scrolling: touch;
+}
+
+.adn-elevation-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: fit-content;
+}
+
+.adn-level-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+.adn-level-tag {
+  width: 48px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+
+.adn-level-tag small {
+  font-size: 0.58rem;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.08em;
+}
+
+.adn-level-tag strong {
+  font-size: 0.82rem;
+  color: #fff;
+}
+
+.adn-cells-row {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+}
+
+.adn-cell {
+  flex: 1;
+  min-width: 96px;
+  height: 64px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(51, 65, 85, 0.65);
+  border-radius: 11px;
+  padding: 0.42rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+
+.adn-cell:hover {
+  border-color: #60a5fa;
+  transform: translateY(-1px);
+}
+
+.adn-cell.occupied {
+  background: rgba(30, 58, 138, 0.28);
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.adn-cell.selected {
+  background: rgba(37, 99, 235, 0.28);
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.45), 0 0 18px rgba(59, 130, 246, 0.3);
+}
+
+.adn-cell.dimmed {
+  opacity: 0.22;
+}
+
+.adn-cell-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.adn-cell-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.adn-cell.selected .adn-cell-code {
+  color: #fff;
+}
+
+.adn-cell-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.adn-cell-dot.on {
+  background: var(--primary);
+}
+
+.adn-cell-dot.pulse {
+  background: #facc15;
+  box-shadow: 0 0 8px #facc15;
+}
+
+.adn-cell-slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+  width: 100%;
+}
+
+.adn-slot-pill {
+  height: 20px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(71, 85, 105, 0.45);
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.adn-slot-pill.filled {
+  background: rgba(37, 99, 235, 0.85);
+  border-color: #60a5fa;
+  color: #fff;
+}
+
+.adn-mod-footer {
+  padding-top: 0.3rem;
+  border-top: 1px solid rgba(51, 65, 85, 0.4);
+}
+
+.adn-mod-corner {
+  width: 48px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.adn-mod-label {
+  flex: 1;
+  min-width: 96px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+/* Dock Inferior de Estibas E1 / E2 */
+.adn-bottom-dock {
+  margin-top: 0.9rem;
+  background: #070b14;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.95rem;
+}
+
+.adn-dock-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+}
+
+.adn-dock-slots {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+}
+
+@media (max-width: 680px) {
+  .adn-dock-slots {
+    grid-template-columns: 1fr;
+  }
+}
+
+.adn-dock-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.adn-dock-card.occupied {
+  border-color: rgba(59, 130, 246, 0.45);
+}
+
+.adn-dock-card.empty {
+  border-style: dashed;
+}
+
+.adn-dock-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.adn-dock-slot-name {
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.adn-dock-prod-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.adn-dock-prod-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.adn-dock-prod-info strong {
+  font-size: 0.9rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adn-quick-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.adn-quick-pick-item {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
+  color: var(--text);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.adn-quick-pick-item:hover {
+  border-color: var(--primary);
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.adn-quick-pick-item small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+
 
 

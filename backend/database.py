@@ -141,4 +141,5 @@ def init_db() -> None:
         ensure_column("picking_routes", "notes", "TEXT NOT NULL DEFAULT ''")
         ensure_column("racks", "commercial_id", "INTEGER REFERENCES commercials(id) ON DELETE SET NULL")
         ensure_column("products", "commercial_id", "INTEGER REFERENCES commercials(id) ON DELETE SET NULL")
+        ensure_column("products", "rack_module", "INTEGER NOT NULL DEFAULT 1")
         ensure_column("picking_routes", "commercial_id", "INTEGER REFERENCES commercials(id) ON DELETE SET NULL")

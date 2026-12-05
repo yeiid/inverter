@@ -58,10 +58,10 @@ def list_racks(commercial_id: Optional[int] = None) -> List[Dict[str, Any]]:
 
         prod_rows = conn.execute(
             """
-            SELECT id, barcode, name, stock, rack_id, rack_level, rack_slot, commercial_id
+            SELECT id, barcode, name, stock, rack_id, rack_module, rack_level, rack_slot, commercial_id
             FROM products
             WHERE rack_id IS NOT NULL
-            ORDER BY rack_level, rack_slot, name
+            ORDER BY rack_module, rack_level, rack_slot, name
             """
         ).fetchall()
         by_rack: Dict[int, List[Dict[str, Any]]] = {}
